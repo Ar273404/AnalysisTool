@@ -33,7 +33,7 @@ function AppHeader({ darkTheme, onToggleTheme }) {
           </div>
           <div>
             <div className="text-base font-semibold tracking-tight text-slate-900">
-              Engineering Analysis Suite
+              Report Analysis Tool
             </div>
             <div className="text-[10px] uppercase tracking-[0.28em] text-slate-500">
               Desktop Workspace
