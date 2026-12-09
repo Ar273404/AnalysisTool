@@ -5,7 +5,7 @@ import bharatElectronicsLogo from "/public/bharat-electronics-logo-png_seeklogo-
 import drdoLogo from "/public/drdo-official-seeklogo.png";
 import radarWorkflowImage from "../images/FACT-CHECK-21.webp";
 import FighterImage from "../images/Screenshot 2024-07-18 165414.png";
-import Pic from "../images/WhatsApp Image 2026-08-25 at 2.46.59 PM.jpeg"
+import Pic from "../images/WhatsApp Image 2026-08-25 at 2.46.59 PM.jpeg";
 
 function Home() {
   const navigate = useNavigate();

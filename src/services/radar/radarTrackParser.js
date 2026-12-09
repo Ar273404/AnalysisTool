@@ -1,3 +1,8 @@
+import {
+  detectRadarUnitsFromCsvHeaders,
+  normalizeRadarUnit,
+} from "../radarUnitRegistry";
+
 function normalizeRecord(row, trackId) {
   const normalizedRow = Object.fromEntries(
     Object.entries(row).map(([key, value]) => [normalizeKey(key), value]),
@@ -6,8 +11,11 @@ function normalizeRecord(row, trackId) {
     const aliases = {
       timestamp: ["timestamp", "datetime", "datetimestamp", "date"],
       time: ["time", "utctime", "utc", "timeutc"],
+      recordNumber: ["recordnumber", "recordno", "recordnum", "sequencenumber", "sequence", "seq"],
       range: ["range", "distance", "rangevalue"],
-      height: ["height", "altitude", "alt"],
+      latitude: ["latitude", "lat"],
+      longitude: ["longitude", "lon", "long"],
+      height: ["height", "radarheight", "altitude", "alt"],
       azimuth: ["azimuth", "az"],
       elevation: ["elevation", "el"],
       snr: ["snr", "signaltonoise", "signalnoise"],
@@ -15,6 +23,7 @@ function normalizeRecord(row, trackId) {
       speed: ["speed", "velocity"],
       heading: ["heading", "course"],
       pri: ["pri", "pulserepetitioninterval"],
+      prf: ["prf", "pulserepetitionfrequency", "pulsefrequency"],
     };
     const candidates = (aliases[key] || [normalizeKey(key)]).map(normalizeKey);
     const exact = candidates.find(
@@ -28,14 +37,22 @@ function normalizeRecord(row, trackId) {
   };
   const number = (key) => {
     const raw = value(key);
-    if (raw === null || raw === "") return null;
+    if (
+      raw == null ||
+      typeof raw === "boolean" ||
+      String(raw).trim() === ""
+    )
+      return null;
     const parsed = Number(raw);
     return Number.isFinite(parsed) ? parsed : null;
   };
   return {
     trackId,
+    recordNumber: value("recordNumber"),
     timestamp: value("timestamp"),
     time: value("time"),
+    latitude: number("latitude"),
+    longitude: number("longitude"),
     range: number("range"),
     azimuth: number("azimuth"),
     elevation: number("elevation"),
@@ -45,6 +62,7 @@ function normalizeRecord(row, trackId) {
     speed: number("speed"),
     heading: number("heading"),
     pri: number("pri"),
+    prf: number("prf"),
     rawData: row,
   };
 }
@@ -67,7 +85,18 @@ export async function parseRadarTrackFile(file) {
           : null;
     if (!Array.isArray(rows))
       throw new Error("JSON must contain an array of records");
-    return normalizeRows(rows);
+    const declaredUnits = {
+      ...(parsed?.metadata?.units || {}),
+      ...(parsed?.units || {}),
+    };
+    if (!declaredUnits.range && (parsed?.rangeUnit || parsed?.metadata?.rangeUnit))
+      declaredUnits.range = parsed.rangeUnit || parsed.metadata.rangeUnit;
+    const units = normalizeUnits(declaredUnits, []);
+    return {
+      tracks: normalizeRows(rows),
+      units,
+      rangeUnit: units.range || null,
+    };
   } catch (jsonError) {
     const lines = text.split(/\r?\n/).filter(Boolean);
     if (lines.length < 2)
@@ -76,6 +105,7 @@ export async function parseRadarTrackFile(file) {
     const headers = parseDelimitedLine(lines[0], delimiter).map((header) =>
       header.trim().replace(/^\uFEFF/, ""),
     );
+    const units = normalizeUnits(null, headers);
     const rows = lines
       .slice(1)
       .map((line) =>
@@ -86,8 +116,52 @@ export async function parseRadarTrackFile(file) {
           ]),
         ),
       );
-    return normalizeRows(rows);
+    return {
+      tracks: normalizeRows(rows),
+      units,
+      rangeUnit: units.range || null,
+    };
   }
+}
+
+function normalizeUnits(declaredUnits, headers) {
+  const fieldAliases = {
+    range: ["range", "distance"],
+    latitude: ["latitude", "lat"],
+    longitude: ["longitude", "lon", "long"],
+    azimuth: ["azimuth"],
+    elevation: ["elevation"],
+    height: ["height", "altitude", "radar height"],
+    snr: ["snr", "signal to noise"],
+    rcs: ["rcs", "radar cross section"],
+    speed: ["speed", "velocity", "radial velocity"],
+    heading: ["heading"],
+    pri: ["pri", "pulse repetition interval"],
+    prf: ["prf", "pulse repetition frequency", "pulse frequency"],
+  };
+  const units = {};
+  const declared = Object.fromEntries(
+    Object.entries(declaredUnits || {}).map(([field, unit]) => [
+      normalizeKey(field),
+      unit,
+    ]),
+  );
+  const headerUnits = detectRadarUnitsFromCsvHeaders(headers);
+  Object.entries(fieldAliases).forEach(([field, aliases]) => {
+    const declaredUnitKeys = [
+      field,
+      `${field} unit`,
+      ...aliases,
+      ...aliases.map((alias) => `${alias} unit`),
+    ].map(normalizeKey);
+    let rawUnit = declaredUnitKeys
+      .map((key) => declared[key])
+      .find((unit) => unit != null && String(unit).trim() !== "");
+    if (!rawUnit) rawUnit = headerUnits[field];
+    if (!rawUnit) return;
+    units[field] = normalizeRadarUnit(field, rawUnit);
+  });
+  return units;
 }
 
 function normalizeRows(rows) {

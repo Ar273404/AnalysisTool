@@ -1,14 +1,23 @@
 export function detectGpsFormat(fileName, content) {
-  const extension = fileName.toLowerCase().split(".").pop();
-  const sample = content.slice(0, 20000);
-  if (/\$(GP|GN|GL|BD)[A-Z]{2},/.test(sample) || /\*[0-9A-F]{2}/i.test(sample))
+  const sample = content.trim().slice(0, 20000);
+  if (!sample) return "UNKNOWN";
+  if (/^\$[A-Z]{2}(?:GGA|RMC),/m.test(sample))
     return "NMEA";
-  if (
-    /^B\d{6}\d{7}[NS]\d{8}[EW]/m.test(sample) ||
-    (/^H[A-Z]/m.test(sample) && /^B/m.test(content))
-  )
+  if (/^B\d{6}\d{7}[NS]\d{8}[EW][AV]/m.test(sample) && /^HFDTE\d{6}/m.test(sample))
     return "IGC";
-  if (["igc"].includes(extension)) return "IGC";
-  if (["nmea", "nme"].includes(extension)) return "NMEA";
+  if (/^\s*</.test(sample) && /<gpx\b/i.test(sample)) return "GPX";
+  try {
+    const data = JSON.parse(content);
+    if (Array.isArray(data?.records)) return "JSON";
+  } catch {
+    if (/^[\[{]/.test(sample)) return "JSON";
+  }
+  const firstLine = sample.split(/\r?\n/, 1)[0].replace(/^\uFEFF/, "");
+  if (
+    /^(?:"?timestamp"?|"?date"?\s*"?timestamp"?),/i.test(firstLine) ||
+    /(?:^|,)\s*"?latitude"?\s*(?:,|$)/i.test(firstLine) &&
+      /(?:^|,)\s*"?longitude"?\s*(?:,|$)/i.test(firstLine)
+  )
+    return "CSV";
   return "UNKNOWN";
 }

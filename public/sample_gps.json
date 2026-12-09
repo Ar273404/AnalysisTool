@@ -1,0 +1,16 @@
+{
+  "records": [
+    {
+      "timestamp": "2026-12-08T12:00:00Z",
+      "latitude": 26.7606,
+      "longitude": 83.3732,
+      "altitude": 80
+    },
+    {
+      "timestamp": "2026-12-08T12:00:01Z",
+      "latitude": 26.761,
+      "longitude": 83.374,
+      "altitude": 82
+    }
+  ]
+}
