@@ -42,6 +42,7 @@ import {
   buildSelectedPlots,
   getBrushSelectionForXRange,
   getBrushXRange,
+  findNearestPlotPoint,
   isPointInXRange,
 } from "../services/analysisPlotService";
 import { calculateYAxisLayout } from "../services/chartAxisLayout";
@@ -61,6 +62,7 @@ import {
   createDemoRadarTracks,
   parseRadarTrackFile,
 } from "../services/radar/radarTrackParser";
+import { radarTracksToCsv } from "../services/radar/radarTrackOutputService";
 
 const plotOptions = [
   ["timeVsRange", "Time Vs Range", "time", "range"],
@@ -110,8 +112,8 @@ const plotColors = [
 function Panel({ title, eyebrow, children, className = "" }) {
   return (
     <section
-      className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-panel ${className}`}>
-      <div className="mb-4 flex items-center justify-between">
+      className={`dashboard-section rounded-2xl border border-slate-200 bg-white p-5 shadow-panel ${className}`}>
+      <div className="dashboard-section-heading dashboard-panel-heading mb-4 flex items-center justify-between">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-blue-600">
             {eyebrow}
@@ -124,12 +126,81 @@ function Panel({ title, eyebrow, children, className = "" }) {
   );
 }
 
+function getSvgPlotClick(event) {
+  const path = event.currentTarget;
+  const svg = path?.ownerSVGElement;
+  const clipPathId = path
+    ?.getAttribute("clip-path")
+    ?.match(/^url\(#(.+)\)$/)?.[1];
+  if (!svg || !clipPathId || !svg.getScreenCTM) return null;
+  const clipPath = Array.from(svg.querySelectorAll("clipPath")).find(
+    (element) => element.id === clipPathId,
+  );
+  const rect = clipPath?.querySelector("rect");
+  const screenMatrix = svg.getScreenCTM();
+  if (!rect || !screenMatrix || !svg.createSVGPoint) return null;
+  const svgPoint = svg.createSVGPoint();
+  svgPoint.x = event.clientX;
+  svgPoint.y = event.clientY;
+  const clickPoint = svgPoint.matrixTransform(screenMatrix.inverse());
+  return {
+    clickPoint: { x: clickPoint.x, y: clickPoint.y },
+    plotBounds: {
+      x: Number(rect.getAttribute("x")),
+      y: Number(rect.getAttribute("y")),
+      width: Number(rect.getAttribute("width")),
+      height: Number(rect.getAttribute("height")),
+    },
+  };
+}
+
+const knownRecordFieldNames = new Set(
+  [
+    "trackid",
+    "recordnumber",
+    "timestamp",
+    "utctimestamp",
+    "elapsedtime",
+    "latitude",
+    "longitude",
+    "altitude",
+    "east",
+    "north",
+    "up",
+    "range",
+    "rangekm",
+    "azimuth",
+    "elevation",
+    "height",
+    "snr",
+    "rcs",
+    "speed",
+    "heading",
+    "pri",
+    "prf",
+    "rawdata",
+    "units",
+  ],
+);
+
+function getLinePoint(row, series) {
+  const details = row?.details?.[series];
+  if (details) return details;
+  return row?.source && row[series] != null
+    ? { ...row, series, y: row[series] }
+    : null;
+}
+
 function PlotTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   const activeItems = payload.flatMap((item) => {
     if (item.value == null) return [];
-    const linePoint = item.payload?.details?.[item.dataKey];
-    if (linePoint && item.payload?.seriesName === item.dataKey)
+    const linePoint = getLinePoint(item.payload, item.dataKey);
+    if (
+      linePoint &&
+      (item.payload?.seriesName === item.dataKey ||
+        item.payload?.seriesName == null)
+    )
       return [{ item, point: linePoint }];
     if (item.payload?.series && item.payload.series === item.name)
       return [{ item, point: item.payload }];
@@ -149,6 +220,11 @@ function PlotTooltip({ active, payload, label }) {
         "unit not configured";
   const measurement = (value, field, gpsUnit) =>
     value == null ? null : `${value} ${unit(field, gpsUnit)}`;
+  const additionalParameters = Object.entries(point.rawData || {}).filter(
+    ([field, value]) =>
+      value != null &&
+      !knownRecordFieldNames.has(field.toLowerCase().replace(/[^a-z0-9]/g, "")),
+  );
   return (
     <div
       className="max-h-80 max-w-xs overflow-auto rounded-lg border bg-white p-3 text-xs shadow-lg"
@@ -250,6 +326,19 @@ function PlotTooltip({ active, payload, label }) {
         <p className="text-slate-600">
           PRF: {measurement(point.prf, "prf", "unit not configured")}
         </p>
+      )}
+      {additionalParameters.length > 0 && (
+        <div className="mt-2 border-t border-slate-100 pt-2">
+          <p className="font-semibold text-slate-700">
+            Additional parameters
+          </p>
+          {additionalParameters.map(([field, value]) => (
+            <p key={field} className="text-slate-600">
+              {field}:{" "}
+              {typeof value === "object" ? JSON.stringify(value) : String(value)}
+            </p>
+          ))}
+        </div>
       )}
       {label != null && (
         <p className="mt-1 text-slate-500">X: {label}</p>
@@ -508,6 +597,7 @@ function AnalysisTools() {
     results: [],
     hiddenSeries: {},
     brushWindows: {},
+    selectedPoint: null,
     synchronization: null,
     warning: "",
     error: "",
@@ -525,6 +615,7 @@ function AnalysisTools() {
   const [formatGuideOpen, setFormatGuideOpen] = useState(false);
   const [extractingGps, setExtractingGps] = useState(false);
   const [gpsPage, setGpsPage] = useState(0);
+  const [savingRadarTrackData, setSavingRadarTrackData] = useState(false);
   useEffect(() => {
     if (!radar.tracks.length) return;
     try {
@@ -698,9 +789,18 @@ function AnalysisTools() {
   };
   const loadGpsDemo = async () => {
     try {
-      const response = await fetch("/sample_gps.nmea");
-      if (!response.ok) throw new Error("GPS demo file could not be loaded.");
-      const content = await response.text();
+      let content;
+      if (window.electronAPI?.readBundledSample) {
+        content = await window.electronAPI.readBundledSample("sample_gps.nmea");
+      } else {
+        const response = await fetch(
+          `${import.meta.env.BASE_URL}sample_gps.nmea`,
+        );
+        if (!response.ok) {
+          throw new Error("GPS demo file could not be loaded.");
+        }
+        content = await response.text();
+      }
       const file = new File([content], "sample_gps.nmea", { type: "text/plain" });
       const parsed = parseGpsContent(file.name, content);
       setGps((current) => ({
@@ -803,6 +903,7 @@ function AnalysisTools() {
       results: [],
       hiddenSeries: {},
       brushWindows: {},
+      selectedPoint: null,
       synchronization: null,
       warning: "",
       error: "",
@@ -913,6 +1014,7 @@ function AnalysisTools() {
         results,
         hiddenSeries: {},
         brushWindows: {},
+        selectedPoint: null,
         synchronization: synchronization?.synchronization || null,
         warning: [...new Set(warnings)].join("\n"),
         error: "",
@@ -929,6 +1031,7 @@ function AnalysisTools() {
       setPlot((current) => ({
         ...current,
         results: [],
+        selectedPoint: null,
         warning: "",
         synchronization: null,
         error: error.message,
@@ -1188,6 +1291,44 @@ function AnalysisTools() {
         },
       };
     });
+  const selectPlotPoint = (plotId, point) => {
+    if (!point) return;
+    setPlot((current) => ({
+      ...current,
+      selectedPoint: { plotId, point },
+    }));
+  };
+  const selectNearestLinePoint = (
+    event,
+    result,
+    series,
+    selectedRange,
+    xDomain,
+    yDomain,
+  ) => {
+    const click = getSvgPlotClick(event);
+    if (!click) return;
+    const points = result.chartData
+      .filter(
+        (row) =>
+          (row.seriesName == null || row.seriesName === series) &&
+          row[series] != null &&
+          isPointInXRange(row, selectedRange),
+      )
+      .map((row) => ({
+        x: row.x,
+        y: row[series],
+        point: getLinePoint(row, series),
+      }));
+    const nearestPoint = findNearestPlotPoint(
+      points,
+      click.clickPoint,
+      click.plotBounds,
+      xDomain,
+      yDomain,
+    );
+    selectPlotPoint(result.id, nearestPoint?.point);
+  };
   const setPlotXRange = (plotId, data, startX, endX) => {
     const selection = getBrushSelectionForXRange(data, { startX, endX });
     if (!selection) return;
@@ -1371,6 +1512,47 @@ function AnalysisTools() {
       gpsRecordsToTxt(gps.processed),
       `processed_gps_${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}.txt`,
     );
+  const saveSelectedRadarTracks = async () => {
+    if (!selectedTracks.length) return;
+    setSavingRadarTrackData(true);
+    try {
+      const content = radarTracksToCsv(selectedTracks, radar.units);
+      const defaultFileName = `selected_radar_tracks_${new Date()
+        .toISOString()
+        .replace(/[-:]/g, "")
+        .slice(0, 15)}`;
+      if (window.electronAPI?.saveRadarTrackData) {
+        const result = await window.electronAPI.saveRadarTrackData({
+          defaultFileName: `${defaultFileName}.csv`,
+          csvContent: content,
+        });
+        if (!result.canceled)
+          setRadar((current) => ({
+            ...current,
+            error: "",
+            status: `Selected Radar track data saved to ${result.path}.`,
+          }));
+      } else {
+        downloadText(
+          content,
+          `${defaultFileName}.csv`,
+          "text/csv;charset=utf-8",
+        );
+        setRadar((current) => ({
+          ...current,
+          error: "",
+          status: "Selected Radar track data downloaded as CSV.",
+        }));
+      }
+    } catch (error) {
+      setRadar((current) => ({
+        ...current,
+        error: `Could not save selected Radar track data: ${error.message}`,
+      }));
+    } finally {
+      setSavingRadarTrackData(false);
+    }
+  };
   const resetOffset = () =>
     setOffset({ range: 0, azimuth: 0, elevation: 0, time: 0, enabled: false });
   const radarPreview = selectedTracks.flatMap((track) =>
@@ -1410,7 +1592,10 @@ function AnalysisTools() {
         </span>
       </header>
       <div className="grid gap-5 xl:grid-cols-2">
-        <Panel title="GPS" eyebrow="01 / Input and processing">
+        <Panel
+          title="GPS"
+          eyebrow="01 / Input and processing"
+          className="section-accent-blue">
           <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
             <label className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600">
               <Upload className="h-4 w-4 shrink-0" />
@@ -1437,7 +1622,7 @@ function AnalysisTools() {
               Clear
             </button>
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+          {/* <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
             <button
               type="button"
               onClick={loadGpsDemo}
@@ -1450,7 +1635,7 @@ function AnalysisTools() {
               className="text-slate-500 underline">
               Download sample NMEA file
             </a>
-          </div>
+          </div> */}
           <FileSummary
             file={gps.file}
             format={gps.format}
@@ -1475,13 +1660,13 @@ function AnalysisTools() {
                 ))}
               </div>
             </fieldset>
-            <section className="rounded-lg border border-slate-200 p-3">
+            <section className="dashboard-subsection rounded-lg border border-slate-200 p-3">
               <h3 className="mb-3 text-sm font-semibold text-slate-700">
                 Sensor Coordinates
               </h3>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <label className="text-xs text-slate-500">
-                  Reference Latitude (decimal degrees)
+                  Reference Latitude (degree)
                   <input
                     type="number"
                     min="-90"
@@ -1503,7 +1688,7 @@ function AnalysisTools() {
                   />
                 </label>
                 <label className="text-xs text-slate-500">
-                  Reference Longitude (decimal degrees)
+                  Reference Longitude (degree)
                   <input
                     type="number"
                     min="-180"
@@ -1544,7 +1729,7 @@ function AnalysisTools() {
                 </label>
               </div>
             </section>
-            <section className="rounded-lg border border-slate-200 p-3">
+            <section className="dashboard-subsection rounded-lg border border-slate-200 p-3">
               <h3 className="mb-3 text-sm font-semibold text-slate-700">
                 Extraction Time Interval
               </h3>
@@ -1705,7 +1890,10 @@ function AnalysisTools() {
             </button>
           )}
         </Panel>
-        <Panel title="Radar Track" eyebrow="02 / Track extraction">
+        <Panel
+          title="Radar Track"
+          eyebrow="02 / Track extraction"
+          className="section-accent-orange">
           <div className="flex gap-2">
             <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600">
               <Upload className="h-4 w-4" />
@@ -1749,7 +1937,7 @@ function AnalysisTools() {
             <b className="text-lg text-blue-700">{radar.tracks.length}</b>
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-lg border border-slate-200">
+            <div className="dashboard-subsection rounded-lg border border-slate-200">
               <div className="flex items-center justify-between border-b p-3">
                 <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
                   <input
@@ -1791,7 +1979,7 @@ function AnalysisTools() {
                 ))}
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200">
+            <div className="dashboard-subsection rounded-lg border border-slate-200">
               <div className="border-b p-3">
                 <b className="text-sm">
                   Selected Tracks ({selectedTracks.length})
@@ -1819,7 +2007,7 @@ function AnalysisTools() {
               {radar.error}
             </p>
           )}
-          <div className="mt-4 overflow-auto rounded-lg border border-slate-200">
+          <div className="dashboard-subsection mt-4 overflow-auto rounded-lg border border-slate-200">
             <DataTable
               records={radarPreview}
               fields={[
@@ -1836,6 +2024,16 @@ function AnalysisTools() {
             />
           </div>
           <button
+            type="button"
+            onClick={saveSelectedRadarTracks}
+            disabled={!selectedTracks.length || savingRadarTrackData}
+            className={`${buttonClass} mt-3 bg-emerald-600 text-white hover:bg-emerald-700`}>
+            <FileDown className="h-4 w-4" />
+            {savingRadarTrackData
+              ? "Saving selected tracks..."
+              : "Save Selected Track Data"}
+          </button>
+          {/* <button
             type="button"
             onClick={() =>
               setRadar({
@@ -1861,10 +2059,13 @@ function AnalysisTools() {
             }
             className="mt-3 text-xs font-semibold text-slate-500 underline">
             Load DEMO MODE track
-          </button>
+          </button> */}
         </Panel>
       </div>
-      <Panel title="Plot Generation" eyebrow="03 / Visualization">
+      <Panel
+        title="Plot Generation"
+        eyebrow="03 / Visualization"
+        className="section-accent-cyan">
         <div className="text-sm">
           <label className="flex items-center gap-2">
             <input
@@ -1948,6 +2149,7 @@ function AnalysisTools() {
                 results: [],
                 hiddenSeries: {},
                 brushWindows: {},
+                selectedPoint: null,
                 synchronization: null,
                 warning: "",
                 error: "",
@@ -2024,6 +2226,10 @@ function AnalysisTools() {
               const chartData =
                 result.kind === "scatter" ? result.points : result.chartData;
               const selectedRange = plot.brushWindows[result.id];
+              const selectedPoint =
+                plot.selectedPoint?.plotId === result.id
+                  ? plot.selectedPoint.point
+                  : null;
               const fullRange = getBrushXRange(chartData, {
                 startIndex: 0,
                 endIndex: chartData.length - 1,
@@ -2073,7 +2279,7 @@ function AnalysisTools() {
               return (
               <div
                 key={result.id}
-                className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                className="dashboard-subsection min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-semibold text-slate-900">
@@ -2229,6 +2435,9 @@ function AnalysisTools() {
                               dataKey="y"
                               name={series}
                               fill={plotColors[index % plotColors.length]}
+                              onClick={(entry) =>
+                                selectPlotPoint(result.id, entry?.payload)
+                              }
                             />
                           ),
                         )}
@@ -2310,13 +2519,46 @@ function AnalysisTools() {
                               dataKey={series}
                               name={series}
                               stroke={plotColors[index % plotColors.length]}
-                              dot={
-                                result.kind === "trajectory"
-                                  ? { r: 2 }
-                                  : false
-                              }
                               activeDot={{ r: 4 }}
                               connectNulls
+                              onClick={(event) =>
+                                selectNearestLinePoint(
+                                  event,
+                                  result,
+                                  series,
+                                  selectedRange,
+                                  xDomain,
+                                  yDomain,
+                                )
+                              }
+                              dot={(dotProps) => (
+                                <g
+                                  onClick={() =>
+                                    selectPlotPoint(
+                                      result.id,
+                                      getLinePoint(dotProps.payload, series),
+                                    )
+                                  }>
+                                  <circle
+                                    cx={dotProps.cx}
+                                    cy={dotProps.cy}
+                                    r={7}
+                                    fill="transparent"
+                                    stroke="transparent"
+                                    strokeWidth={4}
+                                    pointerEvents="all"
+                                  />
+                                  {result.kind === "trajectory" && (
+                                    <circle
+                                      cx={dotProps.cx}
+                                      cy={dotProps.cy}
+                                      r={2}
+                                      fill={dotProps.stroke}
+                                      pointerEvents="none"
+                                    />
+                                  )}
+                                </g>
+                              )}
                             />
                           ),
                         )}
@@ -2324,13 +2566,41 @@ function AnalysisTools() {
                     )}
                   </ResponsiveContainer>
                 </div>
+                {selectedPoint && (
+                  <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3">
+                    <p className="mb-2 text-xs font-semibold text-slate-700">
+                      Selected data point · click another point to update
+                    </p>
+                    <PlotTooltip
+                      active
+                      payload={[
+                        {
+                          value: selectedPoint.y,
+                          name: selectedPoint.series,
+                          payload: selectedPoint,
+                          color:
+                            plotColors[
+                              Math.max(
+                                0,
+                                result.series.indexOf(selectedPoint.series),
+                              ) % plotColors.length
+                            ],
+                        },
+                      ]}
+                      label={formatAxisTick(selectedPoint.x)}
+                    />
+                  </div>
+                )}
               </div>
               );
             })}
           </div>
         )}
       </Panel>
-      <Panel title="Offset" eyebrow="04 / Optional correction">
+      <Panel
+        title="Offset"
+        eyebrow="04 / Optional correction"
+        className="section-accent-violet">
         <div className="grid gap-3 sm:grid-cols-4">
           {[
             ["range", "Range", "Km"],

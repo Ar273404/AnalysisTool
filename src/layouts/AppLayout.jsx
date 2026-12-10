@@ -2,14 +2,28 @@ import { useEffect, useState } from "react";
 import AppHeader from "../components/AppHeader";
 import StatusBar from "../components/StatusBar";
 
+function getSavedTheme() {
+  try {
+    return window.localStorage.getItem("engineering-theme") === "dark";
+  } catch (error) {
+    console.warn("Could not read the saved theme preference.", error);
+    return false;
+  }
+}
+
 function AppLayout({ children }) {
-  const [darkTheme, setDarkTheme] = useState(
-    () => localStorage.getItem("engineering-theme") === "dark",
-  );
+  const [darkTheme, setDarkTheme] = useState(getSavedTheme);
 
   useEffect(() => {
     document.documentElement.classList.toggle("theme-dark", darkTheme);
-    localStorage.setItem("engineering-theme", darkTheme ? "dark" : "light");
+    try {
+      window.localStorage.setItem(
+        "engineering-theme",
+        darkTheme ? "dark" : "light",
+      );
+    } catch (error) {
+      console.warn("Could not save the theme preference.", error);
+    }
   }, [darkTheme]);
 
   return (
@@ -18,7 +32,7 @@ function AppLayout({ children }) {
         darkTheme={darkTheme}
         onToggleTheme={() => setDarkTheme((current) => !current)}
       />
-      <main className="flex-1 overflow-auto p-6">
+      <main className="app-main flex-1 overflow-auto p-6">
         <div className="mx-auto max-w-[1600px]">{children}</div>
       </main>
       <StatusBar />

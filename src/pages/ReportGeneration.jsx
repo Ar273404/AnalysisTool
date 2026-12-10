@@ -56,8 +56,8 @@ function ReportGeneration() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-panel">
-        <div className="mb-5 flex items-center gap-3">
+      <section className="dashboard-section section-accent-emerald rounded-3xl border border-slate-200 bg-white p-6 shadow-panel">
+        <div className="dashboard-section-heading dashboard-panel-heading report-section-heading mb-5 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
             <FileText className="h-5 w-5" />
           </div>
@@ -72,7 +72,7 @@ function ReportGeneration() {
         </div>
 
         <div className="grid gap-6 xl:grid-cols-[420px_1fr]">
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <div className="dashboard-subsection space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <h2 className="text-lg font-semibold text-slate-900">
               Report Configuration
             </h2>
@@ -159,7 +159,7 @@ function ReportGeneration() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <div className="dashboard-subsection rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-slate-900">Preview</h2>
               <div className="flex gap-2">

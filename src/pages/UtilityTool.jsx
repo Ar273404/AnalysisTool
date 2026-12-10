@@ -257,8 +257,8 @@ function UtilityTool() {
 
   return (
     <div className="utility-page min-h-[calc(100vh-10rem)] space-y-5 py-4">
-      <section className="utility-console overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-[0_20px_50px_rgba(15,23,42,0.22)]">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 px-5 py-4 text-white sm:px-6">
+      <section className="dashboard-frame section-accent-cyan utility-console overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-[0_20px_50px_rgba(15,23,42,0.22)]">
+        <div className="dashboard-section-heading-dark flex flex-wrap items-center justify-between gap-4 border-b border-white/10 px-5 py-4 text-white sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-300">
               <SlidersHorizontal className="h-5 w-5" />
@@ -332,8 +332,8 @@ function UtilityTool() {
         </div>
       </section>
 
-      <section className="utility-monitor overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-panel">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 sm:px-6">
+      <section className="dashboard-section section-accent-emerald utility-monitor overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-panel">
+        <div className="dashboard-section-heading flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 sm:px-6">
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-cyan-600">
               <Activity className="h-4 w-4" /> Live output

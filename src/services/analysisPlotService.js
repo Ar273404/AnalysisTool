@@ -521,6 +521,52 @@ export function isPointInXRange(point, range) {
   );
 }
 
+export function findNearestPlotPoint(
+  points,
+  click,
+  plotBounds,
+  xDomain,
+  yDomain,
+) {
+  if (
+    !Array.isArray(points) ||
+    !click ||
+    !plotBounds ||
+    !Array.isArray(xDomain) ||
+    !Array.isArray(yDomain)
+  )
+    return null;
+  const [xStart, xEnd] = xDomain;
+  const [yStart, yEnd] = yDomain;
+  if (
+    ![click.x, click.y, plotBounds.x, plotBounds.y, plotBounds.width, plotBounds.height, xStart, xEnd, yStart, yEnd].every(Number.isFinite) ||
+    plotBounds.width <= 0 ||
+    plotBounds.height <= 0 ||
+    xStart === xEnd ||
+    yStart === yEnd
+  )
+    return null;
+
+  let nearestPoint = null;
+  let nearestDistance = Infinity;
+  points.forEach((point) => {
+    const x = finiteValue(point?.x);
+    const y = finiteValue(point?.y);
+    if (x === null || y === null) return;
+    const pixelX =
+      plotBounds.x + ((x - xStart) / (xEnd - xStart)) * plotBounds.width;
+    const pixelY =
+      plotBounds.y +
+      (1 - (y - yStart) / (yEnd - yStart)) * plotBounds.height;
+    const distance = (pixelX - click.x) ** 2 + (pixelY - click.y) ** 2;
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestPoint = point;
+    }
+  });
+  return nearestPoint;
+}
+
 export function buildSelectedPlots(
   selectedOptions,
   gpsRecords,

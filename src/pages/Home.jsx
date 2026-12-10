@@ -4,8 +4,7 @@ import { Activity, ArrowRight, Radar } from "lucide-react";
 import bharatElectronicsLogo from "/public/bharat-electronics-logo-png_seeklogo-304466.png";
 import drdoLogo from "/public/drdo-official-seeklogo.png";
 import radarWorkflowImage from "../images/FACT-CHECK-21.webp";
-import FighterImage from "../images/Screenshot 2024-07-18 165414.png";
-import Pic from "../images/WhatsApp Image 2026-08-25 at 2.46.59 PM.jpeg";
+
 
 function Home() {
   const navigate = useNavigate();
@@ -31,8 +30,8 @@ function Home() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl border border-slate-200 bg-white p-7 shadow-panel">
-        <div className="flex items-center justify-between gap-8">
+      <section className="dashboard-section  rounded-3xl border border-slate-200 bg-white p-7 shadow-panel">
+        <div className="dashboard-section-heading home-section-heading flex items-center justify-between gap-8">
           <div className="flex items-center gap-4">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white shadow-lg shadow-blue-200">
               <Activity className="h-8 w-8" />
@@ -86,7 +85,7 @@ function Home() {
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-3xl border border-slate-200 bg-slate-950 shadow-panel">
+      <section className="dashboard-frame section-accent-cyan overflow-hidden rounded-3xl border border-slate-200 bg-slate-950 shadow-panel">
         <div className="grid items-stretch lg:grid-cols-[1.05fr_0.95fr]">
           <div className="relative min-h-[360px] overflow-hidden bg-slate-900 p-5 sm:min-h-[460px]">
             <div className="absolute left-5 top-5 z-10 inline-flex items-center gap-2 rounded-full border border-cyan-300/30 bg-slate-950/80 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-200 backdrop-blur">

@@ -916,8 +916,8 @@ function PlotGeneration() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-panel">
-        <div className="mb-5 flex items-center gap-3">
+      <section className="dashboard-section section-accent-cyan rounded-3xl border border-slate-200 bg-white p-6 shadow-panel">
+        <div className="dashboard-section-heading dashboard-panel-heading mb-5 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
             <BarChart3 className="h-5 w-5" />
           </div>
@@ -932,7 +932,7 @@ function PlotGeneration() {
         </div>
 
         <div className="grid gap-6 xl:grid-cols-[360px_1fr]">
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <div className="dashboard-subsection section-accent-blue space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
             {gpsDatasetAvailable && (
               <button
                 type="button"
@@ -1137,7 +1137,7 @@ function PlotGeneration() {
             )}
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <div className="dashboard-subsection section-accent-emerald rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-semibold text-slate-900">

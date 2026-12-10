@@ -10,36 +10,50 @@ class MulticastReceiver extends EventEmitter {
     this.socket = null;
     this.timer = null;
     this.closed = false;
+    this.socketClosed = false;
+    this.membershipJoined = false;
+    this.started = false;
   }
 
   start() {
+    if (this.socket || this.timer) {
+      return Promise.reject(new Error("Receiver has already been started."));
+    }
+    this.closed = false;
+
     if (this.testMode) {
       this.timer = setInterval(
         () => this.emit("packet", Buffer.from(`test packet ${Date.now()}`)),
         250,
       );
+      this.started = true;
       this.emit("started");
       return Promise.resolve();
     }
 
     return new Promise((resolve, reject) => {
-      this.socket = dgram.createSocket("udp4");
-      const fail = (error) => {
+      const socket = dgram.createSocket("udp4");
+      this.socket = socket;
+      socket.on("message", (packet) => {
+        if (!this.closed) this.emit("packet", packet);
+      });
+      socket.on("close", () => {
+        this.socketClosed = true;
+        this.emit("closed");
+      });
+      socket.on("error", (error) => {
         this.emit("error", error);
-        if (!this.closed) reject(error);
-      };
-      this.socket.once("error", fail);
-      this.socket.on("message", (packet) => this.emit("packet", packet));
-      this.socket.on("close", () => this.emit("closed"));
-      this.socket.bind(this.config.port, () => {
+        if (!this.started) reject(error);
+      });
+      socket.bind(this.config.port, () => {
         try {
-          this.socket.addMembership(this.config.multicastAddress);
-          this.socket.removeListener("error", fail);
-          this.socket.on("error", (error) => this.emit("error", error));
+          socket.addMembership(this.config.multicastAddress);
+          this.membershipJoined = true;
+          this.started = true;
           this.emit("started");
           resolve();
         } catch (error) {
-          fail(error);
+          reject(error);
         }
       });
     });
@@ -47,22 +61,51 @@ class MulticastReceiver extends EventEmitter {
 
   async stop() {
     this.closed = true;
+    this.started = false;
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
       this.emit("closed");
-      return;
     }
-    if (!this.socket) return;
-    try {
-      this.socket.dropMembership(this.config.multicastAddress);
-    } catch {
-      // The socket may already be closed after an error.
+
+    const socket = this.socket;
+    if (!socket) return;
+
+    let membershipError;
+    if (this.membershipJoined) {
+      try {
+        socket.dropMembership(this.config.multicastAddress);
+        this.membershipJoined = false;
+      } catch (error) {
+        membershipError = error;
+      }
     }
-    await new Promise((resolve) => {
-      this.socket.close(resolve);
-    });
+
+    if (!this.socketClosed) {
+      let markClosed;
+      const closed = new Promise((resolve) => {
+        markClosed = resolve;
+        socket.once("close", resolve);
+      });
+      try {
+        socket.close();
+      } catch (error) {
+        if (error.code === "ERR_SOCKET_DGRAM_NOT_RUNNING") {
+          this.socketClosed = true;
+          markClosed();
+        } else {
+          throw error;
+        }
+      }
+      await closed;
+    }
+
     this.socket = null;
+    if (membershipError) {
+      throw new Error(`Could not leave multicast group: ${membershipError.message}`, {
+        cause: membershipError,
+      });
+    }
   }
 }
 

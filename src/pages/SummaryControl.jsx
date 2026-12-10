@@ -21,8 +21,8 @@ const tones = {
 function SummaryControl() {
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-panel">
-        <div className="mb-6 flex items-center gap-3">
+      <section className="dashboard-section section-accent-violet rounded-3xl border border-slate-200 bg-white p-6 shadow-panel">
+        <div className="dashboard-section-heading dashboard-panel-heading summary-section-heading mb-6 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
             <Gauge className="h-5 w-5" />
           </div>
@@ -40,7 +40,7 @@ function SummaryControl() {
           {summaryCards.map((item) => (
             <div
               key={item.label}
-              className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              className="dashboard-subsection rounded-2xl border border-slate-200 bg-slate-50 p-4">
               <div className="text-xs uppercase tracking-[0.2em] text-slate-500">
                 {item.label}
               </div>
@@ -52,7 +52,7 @@ function SummaryControl() {
           ))}
         </div>
 
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+        <div className="dashboard-subsection mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5">
           <div className="mb-5 flex flex-wrap gap-3">
             <button
               type="button"

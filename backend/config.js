@@ -1,86 +1,138 @@
-const path = require("path");
+const fs = require("fs");
 const net = require("net");
-const dotenv = require("dotenv");
+const path = require("path");
 
-dotenv.config({ path: path.resolve(process.cwd(), ".env") });
-
-const toPort = (value) => (value ? Number(value) : 0);
-
-const STREAM_CONFIG = {
+const STREAMS = {
   track: {
     name: "Track",
     source: "RDP",
     destination: "DWS",
-    multicastAddress: process.env.TRACK_MULTICAST_ADDRESS,
-    port: toPort(process.env.TRACK_MULTICAST_PORT),
+    addressVariable: "TRACK_MULTICAST_ADDRESS",
+    portVariable: "TRACK_MULTICAST_PORT",
   },
   plot: {
     name: "Plot",
     source: "MBP",
     destination: "RDP",
-    multicastAddress: process.env.PLOT_MULTICAST_ADDRESS,
-    port: toPort(process.env.PLOT_MULTICAST_PORT),
+    addressVariable: "PLOT_MULTICAST_ADDRESS",
+    portVariable: "PLOT_MULTICAST_PORT",
   },
   detection: {
     name: "Detection",
     source: "SP",
     destination: "MBP",
-    multicastAddress: process.env.DETECTION_MULTICAST_ADDRESS,
-    port: toPort(process.env.DETECTION_MULTICAST_PORT),
+    addressVariable: "DETECTION_MULTICAST_ADDRESS",
+    portVariable: "DETECTION_MULTICAST_PORT",
   },
   dwellPlayedStatus: {
     name: "Dwell Played Status",
     source: "RRM",
     destination: "DEBUG",
-    multicastAddress: process.env.DWELL_PLAYED_MULTICAST_ADDRESS,
-    port: toPort(process.env.DWELL_PLAYED_MULTICAST_PORT),
+    addressVariable: "DWELL_PLAYED_MULTICAST_ADDRESS",
+    portVariable: "DWELL_PLAYED_MULTICAST_PORT",
   },
   dwellRequest: {
     name: "Dwell Request",
     source: "RDP",
     destination: "RRM",
-    multicastAddress: process.env.DWELL_REQUEST_MULTICAST_ADDRESS,
-    port: toPort(process.env.DWELL_REQUEST_MULTICAST_PORT),
+    addressVariable: "DWELL_REQUEST_MULTICAST_ADDRESS",
+    portVariable: "DWELL_REQUEST_MULTICAST_PORT",
   },
   spSyncError: {
     name: "SP Sync Error",
     source: "SP",
     destination: "DEBUG",
-    multicastAddress: process.env.SP_SYNC_MULTICAST_ADDRESS,
-    port: toPort(process.env.SP_SYNC_MULTICAST_PORT),
+    addressVariable: "SP_SYNC_MULTICAST_ADDRESS",
+    portVariable: "SP_SYNC_MULTICAST_PORT",
   },
   stmSp: {
     name: "STM_SP",
     source: "STM",
     destination: "SP",
-    multicastAddress: process.env.STM_SP_MULTICAST_ADDRESS,
-    port: toPort(process.env.STM_SP_MULTICAST_PORT),
+    addressVariable: "STM_SP_MULTICAST_ADDRESS",
+    portVariable: "STM_SP_MULTICAST_PORT",
   },
 };
 
-const outputDirectory = path.resolve(
-  process.cwd(),
-  process.env.DATA_READER_OUTPUT_DIR || "./DataReader",
-);
-const testMode =
-  String(process.env.DATA_READER_TEST_MODE).toLowerCase() === "true";
+function isMulticastAddress(address) {
+  if (net.isIP(address) !== 4) return false;
+  const firstOctet = Number(address.split(".")[0]);
+  return firstOctet >= 224 && firstOctet <= 239;
+}
 
-function validateStreamConfig(streamId) {
-  const config = STREAM_CONFIG[streamId];
+function loadRuntimeConfig(options = {}) {
+  const userDataDirectory = path.resolve(
+    options.userDataDirectory ||
+      process.env.DATA_READER_USER_DATA_DIR ||
+      process.cwd(),
+  );
+  const appDirectory = path.resolve(options.appDirectory || process.cwd());
+  const envPath =
+    options.envPath ||
+    process.env.DATA_READER_ENV_PATH ||
+    path.join(options.isPackaged ? userDataDirectory : appDirectory, ".env");
+
+  if (fs.existsSync(envPath)) {
+    require("dotenv").config({ path: envPath });
+  }
+
+  const streamConfig = Object.fromEntries(
+    Object.entries(STREAMS).map(([id, stream]) => [
+      id,
+      {
+        name: stream.name,
+        source: stream.source,
+        destination: stream.destination,
+        multicastAddress: process.env[stream.addressVariable],
+        port: process.env[stream.portVariable]
+          ? Number(process.env[stream.portVariable])
+          : 0,
+      },
+    ]),
+  );
+
+  const configuredOutput = process.env.DATA_READER_OUTPUT_DIR || "DataReader";
+  const outputDirectory = path.isAbsolute(configuredOutput)
+    ? path.resolve(configuredOutput)
+    : path.resolve(userDataDirectory, configuredOutput);
+  const configuredPort =
+    options.port !== undefined
+      ? Number(options.port)
+      : Number(process.env.DATA_READER_API_PORT || 47831);
+  const testMode =
+    String(process.env.DATA_READER_TEST_MODE).toLowerCase() === "true";
+
+  if (
+    !Number.isInteger(configuredPort) ||
+    configuredPort < (options.allowEphemeralPort ? 0 : 1) ||
+    configuredPort > 65535
+  ) {
+    throw new Error("DATA_READER_API_PORT must be a valid TCP port.");
+  }
+
+  return {
+    streamConfig,
+    outputDirectory,
+    port: configuredPort,
+    testMode,
+    userDataDirectory,
+  };
+}
+
+function validateStreamConfig(streamId, runtimeConfig) {
+  const config = runtimeConfig.streamConfig[streamId];
   if (!config) throw new Error(`Unknown stream: ${streamId}`);
-  if (testMode) return config;
-  if (!config.multicastAddress || !config.port)
+  if (runtimeConfig.testMode) return config;
+  if (!config.multicastAddress || !config.port) {
     throw new Error(`Multicast configuration missing for ${config.name}.`);
-  if (net.isIP(config.multicastAddress) !== 4)
+  }
+  if (!isMulticastAddress(config.multicastAddress)) {
     throw new Error(`Invalid multicast IP for ${config.name}.`);
-  if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535)
+  }
+  if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
     throw new Error(`Invalid UDP port for ${config.name}.`);
+  }
   return config;
 }
 
-module.exports = {
-  STREAM_CONFIG,
-  outputDirectory,
-  testMode,
-  validateStreamConfig,
-};
+module.exports = { loadRuntimeConfig, validateStreamConfig };

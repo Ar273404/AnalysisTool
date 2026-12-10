@@ -4,10 +4,55 @@ import {
   buildGpsTrajectoryPlot,
   buildSelectedPlots,
   calculatePaddedDomain,
+  findNearestPlotPoint,
   getBrushSelectionForXRange,
   getBrushXRange,
   isPointInXRange,
 } from "./analysisPlotService";
+
+describe("Nearest plotted point selection", () => {
+  it("returns an existing record nearest to the click in chart coordinates", () => {
+    const firstTrackPoint = {
+      x: 2,
+      y: 8,
+      series: "Radar TRK-046",
+      trackId: "TRK-046",
+      recordNumber: 1,
+    };
+    const secondTrackPoint = {
+      x: 8,
+      y: 2,
+      series: "Radar TRK-047",
+      trackId: "TRK-047",
+      recordNumber: 2,
+    };
+
+    expect(
+      findNearestPlotPoint(
+        [firstTrackPoint, secondTrackPoint],
+        { x: 19, y: 19 },
+        { x: 0, y: 0, width: 100, height: 100 },
+        [0, 10],
+        [0, 10],
+      ),
+    ).toBe(firstTrackPoint);
+    expect(
+      findNearestPlotPoint(
+        [firstTrackPoint, secondTrackPoint],
+        { x: 79, y: 79 },
+        { x: 0, y: 0, width: 100, height: 100 },
+        [0, 10],
+        [0, 10],
+      ),
+    ).toBe(secondTrackPoint);
+  });
+
+  it("does not invent a point when chart coordinates are invalid", () => {
+    expect(
+      findNearestPlotPoint([], { x: 10, y: 10 }, null, [0, 10], [0, 10]),
+    ).toBeNull();
+  });
+});
 
 describe("Radar plot data association", () => {
   it("keeps each track point paired with its own source record", () => {

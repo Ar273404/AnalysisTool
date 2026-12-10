@@ -1,7 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const PDFDocument = require("pdfkit");
-const { outputDirectory } = require("./config");
+const { EventEmitter } = require("events");
 
 function timestampParts(date = new Date()) {
   const stamp = date
@@ -15,12 +14,13 @@ function timestampParts(date = new Date()) {
   };
 }
 
-function uniqueBaseName(baseName) {
+function uniqueBaseName(baseName, outputDirectory) {
   let candidate = baseName;
   let suffix = 1;
   while (
     fs.existsSync(path.join(outputDirectory, `${candidate}.bin`)) ||
-    fs.existsSync(path.join(outputDirectory, `${candidate}.pdf`))
+    fs.existsSync(path.join(outputDirectory, `${candidate}.pdf`)) ||
+    fs.existsSync(path.join(outputDirectory, `${candidate}.json`))
   ) {
     candidate = `${baseName}_${String(suffix).padStart(3, "0")}`;
     suffix += 1;
@@ -28,9 +28,11 @@ function uniqueBaseName(baseName) {
   return candidate;
 }
 
-class StreamStorage {
-  constructor(streamId, config, format) {
+class StreamStorage extends EventEmitter {
+  constructor(streamId, config, format, outputDirectory) {
+    super();
     fs.mkdirSync(outputDirectory, { recursive: true });
+    this.outputDirectory = outputDirectory;
     const now = timestampParts();
     this.streamId = streamId;
     this.config = config;
@@ -41,6 +43,7 @@ class StreamStorage {
     this.totalBytes = 0;
     this.baseName = uniqueBaseName(
       `${config.name.replace(/[^A-Za-z0-9_]+/g, "_")}_${now.date}_${now.time}`,
+      outputDirectory,
     );
     this.binFile = `${this.baseName}.bin`;
     this.pdfFile = `${this.baseName}.pdf`;
@@ -48,12 +51,25 @@ class StreamStorage {
     this.pdfPath = path.join(outputDirectory, this.pdfFile);
     this.stream =
       this.format === "bin" ? fs.createWriteStream(this.binPath) : null;
+    this.writeError = null;
+    if (this.stream) {
+      this.stream.on("error", (error) => this.reportWriteError(error));
+    }
     this.pdf = this.format === "pdf" ? this.createPdf() : null;
   }
 
+  reportWriteError(error) {
+    this.writeError = error;
+    this.emit("writeError", error);
+  }
+
   createPdf() {
+    const PDFDocument = require("pdfkit");
     const pdf = new PDFDocument({ margin: 48 });
-    pdf.pipe(fs.createWriteStream(this.pdfPath));
+    this.pdfOutput = fs.createWriteStream(this.pdfPath);
+    pdf.pipe(this.pdfOutput);
+    pdf.on("error", (error) => this.reportWriteError(error));
+    this.pdfOutput.on("error", (error) => this.reportWriteError(error));
     pdf.fontSize(18).text(`${this.config.name} packet log`);
     pdf
       .moveDown()
@@ -67,6 +83,7 @@ class StreamStorage {
   }
 
   write(packet, receivedAt = new Date()) {
+    if (this.writeError) throw this.writeError;
     const timestamp = BigInt(receivedAt.getTime());
     const header = Buffer.alloc(12);
     header.writeBigInt64BE(timestamp, 0);
@@ -88,14 +105,23 @@ class StreamStorage {
     const stopTime = new Date().toISOString();
     await new Promise((resolve, reject) => {
       if (!this.stream) return resolve();
+      if (this.writeError) return reject(this.writeError);
       this.stream.once("error", reject);
       this.stream.end(resolve);
     });
     if (this.pdf) {
       this.pdf.fontSize(10).moveDown().text(`Packets: ${this.packetCount}`);
       this.pdf.text(`Total bytes: ${this.totalBytes}`);
+      const completed = new Promise((resolve, reject) => {
+        if (this.writeError) {
+          reject(this.writeError);
+          return;
+        }
+        this.pdfOutput.once("finish", resolve);
+        this.pdfOutput.once("error", reject);
+      });
       this.pdf.end();
-      await new Promise((resolve) => this.pdf.on("end", resolve));
+      await completed;
     }
     const metadata = {
       stream: this.streamId,
@@ -112,7 +138,7 @@ class StreamStorage {
     };
     const metadataFile = `${this.baseName}.json`;
     await fs.promises.writeFile(
-      path.join(outputDirectory, metadataFile),
+      path.join(this.outputDirectory, metadataFile),
       JSON.stringify(metadata, null, 2),
       "utf8",
     );
@@ -120,4 +146,4 @@ class StreamStorage {
   }
 }
 
-module.exports = { StreamStorage, outputDirectory };
+module.exports = { StreamStorage };

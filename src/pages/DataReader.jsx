@@ -28,8 +28,10 @@ function DataReader() {
   const [backendError, setBackendError] = useState("");
   const errorTimer = useRef(null);
   const allSelected = selectedLogs.length === logOptions.length;
-  const apiUrl =
-    window.electronAPI?.dataReaderApiUrl || "http://127.0.0.1:47831";
+  const [apiUrl, setApiUrl] = useState(
+    window.electronAPI?.dataReaderApiUrl ||
+      (window.electronAPI?.getDataReaderConfig ? "" : "http://127.0.0.1:47831"),
+  );
 
   const showTemporaryError = (message) => {
     if (errorTimer.current) clearTimeout(errorTimer.current);
@@ -48,17 +50,38 @@ function DataReader() {
   );
 
   useEffect(() => {
+    if (!window.electronAPI?.getDataReaderConfig) return undefined;
+    let active = true;
+    window.electronAPI
+      .getDataReaderConfig()
+      .then(({ apiUrl: configuredApiUrl }) => {
+        if (active) setApiUrl(configuredApiUrl);
+      })
+      .catch((error) => {
+        if (active) showTemporaryError(error.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!apiUrl) return undefined;
     const socket = new WebSocket(`${apiUrl.replace("http", "ws")}/ws`);
     socket.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      if (message.stream) {
-        setStreamStatus((current) => ({
-          ...current,
-          [message.stream]: message,
-        }));
-      } else if (message.streams) {
-        setStreamStatus(message.streams);
-        setIsRunning(message.running);
+      try {
+        const message = JSON.parse(event.data);
+        if (message.stream) {
+          setStreamStatus((current) => ({
+            ...current,
+            [message.stream]: message,
+          }));
+        } else if (message.streams) {
+          setStreamStatus(message.streams);
+          setIsRunning(message.running);
+        }
+      } catch (error) {
+        showTemporaryError(`Invalid backend status message: ${error.message}`);
       }
     };
     socket.onerror = () =>
@@ -80,6 +103,10 @@ function DataReader() {
 
   const startReader = async () => {
     setBackendError("");
+    if (!apiUrl) {
+      showTemporaryError("Backend configuration is not ready.");
+      return;
+    }
     try {
       const response = await fetch(`${apiUrl}/api/data-reader/start`, {
         method: "POST",
@@ -94,7 +121,12 @@ function DataReader() {
       const result = await response.json();
       if (!response.ok)
         throw new Error(result.error || "Unable to start reader.");
-      setIsRunning(true);
+      const statuses = Object.values(result.streams || {});
+      setIsRunning(
+        statuses.some((status) => status.status === "receiving"),
+      );
+      const failedStream = statuses.find((status) => status.status === "error");
+      if (failedStream) showTemporaryError(failedStream.error);
     } catch (error) {
       showTemporaryError(error.message);
       setIsRunning(false);
@@ -103,6 +135,10 @@ function DataReader() {
 
   const stopReader = async () => {
     setBackendError("");
+    if (!apiUrl) {
+      showTemporaryError("Backend configuration is not ready.");
+      return;
+    }
     try {
       const response = await fetch(`${apiUrl}/api/data-reader/stop`, {
         method: "POST",
@@ -118,25 +154,25 @@ function DataReader() {
 
   return (
     <div className="data-reader-page flex min-h-[calc(100vh-10rem)] items-center justify-center py-8">
-      <section className="data-reader-card w-full max-w-[900px] overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.12)]">
-        <div className="relative overflow-hidden bg-slate-950 px-8 py-8 text-white sm:px-10">
-          <div className="absolute -right-16 -top-24 h-64 w-64 rounded-full border-[24px] border-cyan-400/10" />
+      <section className="dashboard-section section-accent-blue data-reader-card w-full max-w-[900px] overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.12)]">
+        <div className="dashboard-section-heading relative overflow-hidden px-8 py-8 sm:px-10">
+          <div className="absolute -right-16 -top-24 h-64 w-64 rounded-full border-[24px] border-blue-400/10" />
           <div className="relative flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
             <div>
-              <div className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.28em] text-cyan-300">
+              <div className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.28em] text-blue-700">
                 <Radio className="h-4 w-4" />
                 Data Reader
               </div>
-              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+              <h1 className="text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
                 Choose your log streams
               </h1>
-              <p className="mt-2 max-w-lg text-sm leading-6 text-slate-300">
+              <p className="mt-2 max-w-lg text-sm leading-6 text-slate-600">
                 Select the channels to monitor before starting the reader.
               </p>
             </div>
-            <div className="flex items-center gap-3 self-start rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-slate-200 sm:self-auto">
+            <div className="flex items-center gap-3 self-start rounded-full border border-blue-200 bg-white/80 px-4 py-2 text-sm text-slate-700 sm:self-auto">
               <span
-                className={`h-2 w-2 rounded-full ${isRunning ? "animate-pulse bg-emerald-400" : "bg-slate-500"}`}
+                className={`h-2 w-2 rounded-full ${isRunning ? "animate-pulse bg-emerald-500" : "bg-slate-400"}`}
               />
               {isRunning ? "Live capture" : "Standby"}
             </div>
