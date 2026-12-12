@@ -60,7 +60,7 @@ function isRecordingFile(filename) {
   );
   return streamNames.some((name) =>
     new RegExp(
-      `^${name}_\\d{8}_\\d{6}(?:_\\d{3,})?\\.(?:bin|pdf|json)$`,
+      `^${name}_\\d{8}_\\d{6}(?:_\\d{3,})?(?:\\.bin\\.meta\\.json|\\.(?:bin|pdf|json|csv|txt))$`,
       "i",
     ).test(filename),
   );
@@ -94,6 +94,7 @@ function attachEvents(ws) {
     "receiverStopped",
     "receiverError",
     "packetReceived",
+    "packetBatch",
     "recordingStarted",
     "recordingStopped",
   ].forEach((type) => {
@@ -127,6 +128,17 @@ function createServer() {
         return json(request, response, 200, { status: "ready" });
       }
       if (
+        request.method === "GET" &&
+        pathname === "/api/data-reader/config"
+      ) {
+        return json(request, response, 200, {
+          mode: runtimeConfig.mode,
+          configPath: runtimeConfig.configPath,
+          interfaces: runtimeConfig.interfaces,
+          channels: service.getStreamConfigurations(),
+        });
+      }
+      if (
         request.method === "POST" &&
         pathname === "/api/data-reader/start"
       ) {
@@ -138,7 +150,9 @@ function createServer() {
         request.method === "POST" &&
         pathname === "/api/data-reader/stop"
       ) {
-        const stoppedStreams = await service.stop();
+        const body = await requestBody(request);
+        const requested = Array.isArray(body.streams) ? body.streams : null;
+        const stoppedStreams = await service.stop(requested);
         return json(request, response, 200, {
           status: "stopped",
           streams: Object.fromEntries(
@@ -147,11 +161,36 @@ function createServer() {
               {
                 packetCount: item.packetCount || 0,
                 bytes: item.totalBytes || 0,
+                averagePacketSize: item.averagePacketSize || 0,
+                files: item.files || {},
                 ...(item.error ? { error: item.error } : {}),
               },
             ]),
           ),
         });
+      }
+      if (
+        request.method === "POST" &&
+        pathname === "/api/data-reader/demo-sender/start"
+      ) {
+        const body = await requestBody(request);
+        const streams = await service.startDemoSender(body.streams || [], {
+          intervalMs: body.intervalMs,
+          payloadSize: body.payloadSize,
+        });
+        const failed = Object.values(streams).some((item) => item.status === "error");
+        return json(request, response, 200, {
+          status: failed ? "error" : "started",
+          streams,
+        });
+      }
+      if (
+        request.method === "POST" &&
+        pathname === "/api/data-reader/demo-sender/stop"
+      ) {
+        const body = await requestBody(request);
+        service.stopDemoSender(Array.isArray(body.streams) ? body.streams : null);
+        return json(request, response, 200, { status: "stopped" });
       }
       if (
         request.method === "GET" &&
@@ -175,8 +214,7 @@ function createServer() {
             .filter(
               (entry) =>
                 entry.isFile() &&
-                isRecordingFile(entry.name) &&
-                !entry.name.endsWith(".json"),
+                isRecordingFile(entry.name),
             )
             .map(async (entry) => {
               const stat = await fs.promises.stat(
@@ -354,6 +392,7 @@ function stopServer() {
 
     const failures = [];
     if (service) {
+      service.stopDemoSender();
       try {
         await service.stop();
       } catch (error) {

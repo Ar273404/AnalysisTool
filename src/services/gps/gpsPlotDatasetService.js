@@ -6,7 +6,9 @@ export const GPS_PLOT_DATASET_METADATA = {
   conversionMethod: "ECEF_TO_ENU",
   rangeType: "3D_SLANT_RANGE",
   azimuthReference: "TRUE_NORTH_CLOCKWISE",
+  azimuthRange: "0-360",
   elevationReference: "LOCAL_HORIZONTAL",
+  elevationRange: "-90..90",
   distanceUnit: "meters",
   angleUnit: "degrees",
 };
@@ -17,6 +19,7 @@ export function createGpsPlotDataset(records) {
     records: records.map((record, index) => ({
       recordNumber: index + 1,
       timestamp: record.timestamp,
+      timestampIsAbsolute: record.timestampIsAbsolute !== false,
       elapsedTime: record.elapsedSeconds,
       latitude: record.latitude,
       longitude: record.longitude,
@@ -54,6 +57,7 @@ export function saveRadarPlotDataset(
   selectedTrackIds,
   rangeUnit,
   units = {},
+  metadata = {},
 ) {
   if (typeof window === "undefined")
     throw new Error("Radar plot transfer is unavailable outside the browser.");
@@ -62,6 +66,7 @@ export function saveRadarPlotDataset(
     metadata: {
       source: "EXTRACTED_RADAR_TRACKS",
       rangeUnit: rangeUnit || null,
+      ...metadata,
       units: {
         ...sourceUnits,
         ...(sourceUnits.range || !rangeUnit ? {} : { range: rangeUnit }),

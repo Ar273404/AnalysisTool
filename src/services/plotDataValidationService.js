@@ -174,7 +174,6 @@ export function validateGraphRequirements(optionId, dataset) {
 
   const missing = [];
   let hasSupportedSource = false;
-  let validSourceCount = 0;
   dataset.sources.forEach((source) => {
     const yParameter = requirement[`${source}Y`];
     if (!yParameter) {
@@ -198,7 +197,6 @@ export function validateGraphRequirements(optionId, dataset) {
     );
     if (hasValidPair) {
       hasSupportedSource = true;
-      validSourceCount += 1;
     }
     if (!xAvailable)
       missing.push({ parameter: requirement.x, source });
@@ -210,11 +208,7 @@ export function validateGraphRequirements(optionId, dataset) {
         source,
       });
   });
-  const supported =
-    dataset.mode === "GPS_RADAR_COMBINED"
-      ? dataset.sources.length > 0 &&
-        validSourceCount === dataset.sources.length
-      : hasSupportedSource;
+  const supported = hasSupportedSource;
   return { supported, missing };
 }
 

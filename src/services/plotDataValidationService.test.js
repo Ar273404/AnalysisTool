@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSelectedPlots } from "./analysisPlotService";
-import { getUnknownUnitWarnings } from "./plotDataValidationService";
+import { getDatasetByMode, getUnknownUnitWarnings, validateSelectedParameters } from "./plotDataValidationService";
 
 const options = [
   ["timeVsAzimuth"],
@@ -20,6 +20,16 @@ const radarTracks = [
 ];
 
 describe("Radar plot angle units", () => {
+  it("keeps a combined graph available when only one source has its parameter", () => {
+    const dataset = getDatasetByMode(
+      "GPS_RADAR_COMBINED",
+      [{ timestamp: "2026-12-08T12:00:00Z", altitude: 100 }],
+      radarTracks,
+    );
+    const result = validateSelectedParameters([["timeVsAltitude"]], dataset);
+    expect(result.supportedOptions).toEqual(["timeVsAltitude"]);
+    expect(result.missing).toContainEqual({ source: "radar", parameter: "Altitude" });
+  });
   it("keeps unconfigured Radar values raw and reports missing units", () => {
     const warnings = getUnknownUnitWarnings(
       options,

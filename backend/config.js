@@ -1,64 +1,6 @@
 const fs = require("fs");
-const net = require("net");
 const path = require("path");
-
-const STREAMS = {
-  track: {
-    name: "Track",
-    source: "RDP",
-    destination: "DWS",
-    addressVariable: "TRACK_MULTICAST_ADDRESS",
-    portVariable: "TRACK_MULTICAST_PORT",
-  },
-  plot: {
-    name: "Plot",
-    source: "MBP",
-    destination: "RDP",
-    addressVariable: "PLOT_MULTICAST_ADDRESS",
-    portVariable: "PLOT_MULTICAST_PORT",
-  },
-  detection: {
-    name: "Detection",
-    source: "SP",
-    destination: "MBP",
-    addressVariable: "DETECTION_MULTICAST_ADDRESS",
-    portVariable: "DETECTION_MULTICAST_PORT",
-  },
-  dwellPlayedStatus: {
-    name: "Dwell Played Status",
-    source: "RRM",
-    destination: "DEBUG",
-    addressVariable: "DWELL_PLAYED_MULTICAST_ADDRESS",
-    portVariable: "DWELL_PLAYED_MULTICAST_PORT",
-  },
-  dwellRequest: {
-    name: "Dwell Request",
-    source: "RDP",
-    destination: "RRM",
-    addressVariable: "DWELL_REQUEST_MULTICAST_ADDRESS",
-    portVariable: "DWELL_REQUEST_MULTICAST_PORT",
-  },
-  spSyncError: {
-    name: "SP Sync Error",
-    source: "SP",
-    destination: "DEBUG",
-    addressVariable: "SP_SYNC_MULTICAST_ADDRESS",
-    portVariable: "SP_SYNC_MULTICAST_PORT",
-  },
-  stmSp: {
-    name: "STM_SP",
-    source: "STM",
-    destination: "SP",
-    addressVariable: "STM_SP_MULTICAST_ADDRESS",
-    portVariable: "STM_SP_MULTICAST_PORT",
-  },
-};
-
-function isMulticastAddress(address) {
-  if (net.isIP(address) !== 4) return false;
-  const firstOctet = Number(address.split(".")[0]);
-  return firstOctet >= 224 && firstOctet <= 239;
-}
+const { loadMulticastConfig } = require("./multicast/multicastConfigService");
 
 function loadRuntimeConfig(options = {}) {
   const userDataDirectory = path.resolve(
@@ -76,20 +18,11 @@ function loadRuntimeConfig(options = {}) {
     require("dotenv").config({ path: envPath });
   }
 
-  const streamConfig = Object.fromEntries(
-    Object.entries(STREAMS).map(([id, stream]) => [
-      id,
-      {
-        name: stream.name,
-        source: stream.source,
-        destination: stream.destination,
-        multicastAddress: process.env[stream.addressVariable],
-        port: process.env[stream.portVariable]
-          ? Number(process.env[stream.portVariable])
-          : 0,
-      },
-    ]),
-  );
+  const multicast = loadMulticastConfig({
+    ...options,
+    appDirectory,
+    userDataDirectory,
+  });
 
   const configuredOutput = process.env.DATA_READER_OUTPUT_DIR || "DataReader";
   const outputDirectory = path.isAbsolute(configuredOutput)
@@ -99,8 +32,6 @@ function loadRuntimeConfig(options = {}) {
     options.port !== undefined
       ? Number(options.port)
       : Number(process.env.DATA_READER_API_PORT || 47831);
-  const testMode =
-    String(process.env.DATA_READER_TEST_MODE).toLowerCase() === "true";
 
   if (
     !Number.isInteger(configuredPort) ||
@@ -111,10 +42,12 @@ function loadRuntimeConfig(options = {}) {
   }
 
   return {
-    streamConfig,
+    streamConfig: multicast.channels,
+    mode: multicast.mode,
+    configPath: multicast.configPath,
+    interfaces: multicast.interfaces,
     outputDirectory,
     port: configuredPort,
-    testMode,
     userDataDirectory,
   };
 }
@@ -122,16 +55,8 @@ function loadRuntimeConfig(options = {}) {
 function validateStreamConfig(streamId, runtimeConfig) {
   const config = runtimeConfig.streamConfig[streamId];
   if (!config) throw new Error(`Unknown stream: ${streamId}`);
-  if (runtimeConfig.testMode) return config;
-  if (!config.multicastAddress || !config.port) {
-    throw new Error(`Multicast configuration missing for ${config.name}.`);
-  }
-  if (!isMulticastAddress(config.multicastAddress)) {
-    throw new Error(`Invalid multicast IP for ${config.name}.`);
-  }
-  if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
-    throw new Error(`Invalid UDP port for ${config.name}.`);
-  }
+  if (config.configurationError)
+    throw new Error(`${config.name}: ${config.configurationError}`);
   return config;
 }
 

@@ -1,11 +1,18 @@
-# Data Reader BIN format
+# Data Reader recording formats
 
-Each stream has its own `.bin` file. Records are appended sequentially and never combine packets from different streams.
+Each channel recording has a separate `.bin`, `.txt`, `.csv`, and `.json` file.
+The `.bin` file is the original UDP payload bytes concatenated in receive order,
+without headers, padding, or decoding. Packet boundaries and timestamps are
+available in the corresponding CSV, JSON, and TXT logs; they cannot be recovered
+from the raw binary stream alone.
 
-Each record is:
+CSV and JSON records include UTC receive time, channel and source/destination
+metadata, packet size, and the original packet bytes as hexadecimal. Because no
+channel-specific protocol definitions are currently included, sequence numbers
+and decoded message fields are left empty and packets are marked as having an
+unknown format.
 
-1. 8 bytes: signed big-endian 64-bit Unix timestamp in milliseconds (`BigInt64BE`).
-2. 4 bytes: unsigned big-endian packet length in bytes (`UInt32BE`).
-3. N bytes: the original UDP payload, unchanged.
-
-The timestamp is captured by the Node.js receiver when the `message` event is handled. There is no padding or delimiter between records; the length field determines the payload boundary. A reader should reject a record when fewer than 12 header bytes or fewer than N payload bytes remain.
+Legacy recordings created by earlier application versions use a framed BIN
+layout: an 8-byte signed big-endian timestamp in Unix milliseconds, a 4-byte
+unsigned big-endian payload length, then the original payload. New recordings
+use raw concatenated payloads as described above.

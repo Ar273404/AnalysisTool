@@ -10,6 +10,9 @@ describe("Radar track parser unit metadata", () => {
       fileWithText(
         JSON.stringify({
           metadata: {
+            coordinateSystem: "WGS84",
+            azimuthReference: "TRUE_NORTH_CLOCKWISE",
+            azimuthRange: "0-360",
             units: {
               range: "m",
               azimuth: "deg",
@@ -41,6 +44,11 @@ describe("Radar track parser unit metadata", () => {
       azimuth: "deg",
       rcs: "dbsm",
       prf: "khz",
+    });
+    expect(parsed.metadata).toEqual({
+      coordinateSystem: "WGS84",
+      azimuthReference: "TRUE_NORTH_CLOCKWISE",
+      azimuthRange: "0-360",
     });
     expect(parsed.tracks[0].records[0]).toMatchObject({
       recordNumber: 23,

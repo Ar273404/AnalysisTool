@@ -13,7 +13,9 @@ function normalizeChronology(records) {
   const normalized = records.map((record) => {
     const match = /^(\d{2}):(\d{2}):(\d{2})(\.\d+)?$/.exec(record.timestamp || "");
     let timestamp = record.timestamp;
+    let timestampIsAbsolute = record.timestampIsAbsolute !== false;
     if (match) {
+      timestampIsAbsolute = false;
       const [, hoursText, minutesText, secondsText, fraction = ""] = match;
       const secondsOfDay =
         Number(hoursText) * 3600 + Number(minutesText) * 60 + Number(secondsText);
@@ -28,7 +30,11 @@ function normalizeChronology(records) {
     }
     const milliseconds = Date.parse(timestamp);
     return Number.isFinite(milliseconds)
-      ? { ...record, timestamp: new Date(milliseconds).toISOString() }
+      ? {
+          ...record,
+          timestamp: new Date(milliseconds).toISOString(),
+          timestampIsAbsolute,
+        }
       : null;
   });
   return normalized.filter(Boolean).sort(

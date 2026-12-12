@@ -76,6 +76,11 @@
   background-color: var(--section-surface, #ffffff);
 }
 
+.dashboard-section.dashboard-section-borderless {
+  border: 0 !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.10);
+}
+
 .dashboard-section-heading {
   border-bottom: 1px solid color-mix(in srgb, var(--section-border, #cbd5e1) 24%, transparent);
   border-radius: 9px 9px 0 0;
@@ -222,6 +227,26 @@ html.theme-dark #root {
   color: #93c5fd !important;
 }
 
+.data-reader-console {
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.045);
+}
+
+.data-reader-packet-list {
+  overscroll-behavior: contain;
+}
+
+.theme-dark .data-reader-console {
+  background-color: #111827 !important;
+  border-color: #334155 !important;
+  box-shadow: 0 4px 16px rgba(2, 6, 23, 0.28);
+}
+
+.theme-dark .data-reader-console header,
+.theme-dark .data-reader-console footer,
+.theme-dark .data-reader-console > div {
+  border-color: #334155 !important;
+}
+
 .theme-dark .home-section-heading .text-blue-800 {
   color: #bfdbfe !important;
 }
@@ -289,6 +314,104 @@ body {
 
 * {
   box-sizing: border-box;
+}
+
+button:not(:disabled),
+.app-navigation a,
+[role="button"]:not([aria-disabled="true"]) {
+  transition:
+    transform 180ms ease,
+    filter 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+button:not(:disabled):hover,
+.app-navigation a:hover,
+[role="button"]:not([aria-disabled="true"]):hover {
+  transform: translateY(-1px);
+  filter: brightness(0.96);
+  box-shadow: 0 5px 12px rgba(15, 23, 42, 0.12);
+}
+
+button:not(:disabled):active,
+.app-navigation a:active,
+[role="button"]:not([aria-disabled="true"]):active {
+  transform: translateY(0) scale(0.98);
+  filter: brightness(0.94);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.10);
+  transition-duration: 180ms;
+}
+
+button:not(:disabled):focus-visible,
+.app-navigation a:focus-visible,
+[role="button"]:not([aria-disabled="true"]):focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.16);
+}
+
+button:disabled,
+button[aria-disabled="true"] {
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+  box-shadow: none;
+}
+
+.theme-dark button:not(:disabled):hover,
+.theme-dark .app-navigation a:hover,
+.theme-dark [role="button"]:not([aria-disabled="true"]):hover {
+  filter: brightness(1.08);
+  box-shadow: 0 5px 14px rgba(2, 6, 23, 0.38);
+}
+
+.theme-dark button:not(:disabled):active,
+.theme-dark .app-navigation a:active,
+.theme-dark [role="button"]:not([aria-disabled="true"]):active {
+  filter: brightness(1.04);
+  box-shadow: 0 2px 7px rgba(2, 6, 23, 0.32);
+}
+
+.theme-dark button:not(:disabled):focus-visible,
+.theme-dark .app-navigation a:focus-visible,
+.theme-dark [role="button"]:not([aria-disabled="true"]):focus-visible {
+  outline-color: #60a5fa;
+  box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.20);
+}
+
+.theme-dark .graph-tooltip {
+  border-color: #475569 !important;
+  background-color: #111827 !important;
+  color: #cbd5e1 !important;
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.45) !important;
+}
+
+.theme-dark .graph-tooltip .text-slate-900 {
+  color: #f8fafc !important;
+}
+
+.theme-dark .graph-tooltip .text-slate-600,
+.theme-dark .graph-tooltip .text-slate-700 {
+  color: #cbd5e1 !important;
+}
+
+.selected-data-point-panel {
+  animation: selectedPointReveal 180ms ease-out;
+  scroll-margin-block: 1rem;
+}
+
+@keyframes selectedPointReveal {
+  from {
+    opacity: 0.45;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes gpsSlideDown {

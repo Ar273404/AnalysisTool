@@ -4,6 +4,7 @@ import {
   buildGpsTrajectoryPlot,
   buildSelectedPlots,
   calculatePaddedDomain,
+  areAzimuthReferencesCompatible,
   findNearestPlotPoint,
   getBrushSelectionForXRange,
   getBrushXRange,
@@ -198,6 +199,25 @@ describe("Radar chart axis domains", () => {
 });
 
 describe("GPS and Radar combined plotting", () => {
+  it("plots selected GPS and Radar records together without timestamp matching", () => {
+    const result = buildSelectedPlots(
+      [["timeVsRange"]],
+      [{ timestamp: "2026-08-24T10:00:00Z", rangeKm: 1 }],
+      [
+        { trackId: "A", records: [{ timestamp: "2026-08-24T11:00:00Z", range: 2, trackId: "A" }] },
+        { trackId: "B", records: [{ timestamp: "2026-08-24T12:00:00Z", range: 3, trackId: "B" }] },
+      ],
+      "km",
+      { enabled: false },
+      { range: "km" },
+      "GPS_RADAR_COMBINED",
+    );
+    expect(result.plots).toHaveLength(1);
+    expect(result.plots[0].series).toEqual(["GPS", "Radar A", "Radar B"]);
+    expect(result.plots[0].points.map((point) => point.x)).toEqual([0, 3600, 7200]);
+    expect(result.plots[0].points.map((point) => point.y)).toEqual([1, 2, 3]);
+  });
+
   const timestamps = ["2026-08-24T10:30:00Z", "2026-08-24T10:30:01Z"];
   const gpsRecords = timestamps.map((timestamp, index) => ({
     timestamp,
@@ -226,38 +246,186 @@ describe("GPS and Radar combined plotting", () => {
       radarTracks,
       { latitude: 26.7606, longitude: 83.3732, altitude: 80 },
       "km",
-      1,
       { enabled: false },
       { range: "km", azimuth: "deg", elevation: "deg" },
-      { includeGeographic: false, includeRange: true },
+      {
+        includeGeographic: false,
+        includeRange: true,
+        radarMetadata: { azimuthReference: "TRUE_NORTH_CLOCKWISE" },
+      },
     );
 
     expect(result.plots.map((plot) => plot.id)).toEqual([
       "gpsRadarTimeRange",
     ]);
-    expect(result.synchronization.gpsRecordsInWindow).toBe(2);
+    expect(result.plots[0].points).toHaveLength(4);
   });
 
-  it("builds synchronized plots with declared radar units by default", () => {
+  it("builds combined plots with declared radar units by default", () => {
     const result = buildGpsRadarOverlay(
       gpsRecords,
       radarTracks,
       { latitude: 26.7606, longitude: 83.3732, altitude: 80 },
       "km",
-      1,
       { enabled: false },
       { range: "km", azimuth: "deg", elevation: "deg" },
+      {
+        radarMetadata: {
+          coordinateSystem: "WGS84",
+          azimuthReference: "TRUE_NORTH_CLOCKWISE",
+        },
+      },
     );
 
-    expect(result.synchronization).toMatchObject({
-      gpsRecordsInWindow: 2,
-      radarRecordsInWindow: 2,
-      matchedGpsRecords: 2,
-    });
     expect(result.plots.map((plot) => plot.id)).toEqual([
       "gpsRadarGeographic",
       "gpsRadarTimeRange",
     ]);
+  });
+
+  it("plots each actual GPS record and every selected Radar track without duplicating matches", () => {
+    const baseTime = Date.parse("2026-08-24T10:30:00Z");
+    const gps = Array.from({ length: 5 }, (_, index) => ({
+      timestamp: new Date(baseTime + index * 1000).toISOString(),
+      latitude: 26.5 + index * 0.0001,
+      longitude: 83.3 + index * 0.0001,
+    }));
+    const radar = [
+      {
+        trackId: "A",
+        records: [0, 4].map((index) => ({
+          timestamp: new Date(baseTime + index * 1000).toISOString(),
+          latitude: 26.6 + index * 0.0001,
+          longitude: 83.4 + index * 0.0001,
+        })),
+      },
+      {
+        trackId: "B",
+        records: [2].map((index) => ({
+          timestamp: new Date(baseTime + index * 1000).toISOString(),
+          latitude: 26.7,
+          longitude: 83.5,
+        })),
+      },
+    ];
+
+    const result = buildGpsRadarOverlay(
+      gps,
+      radar,
+      {},
+      null,
+      { enabled: false },
+      {},
+      {
+        includeRange: false,
+        radarMetadata: { coordinateSystem: "WGS84" },
+      },
+    );
+    const graph = result.plots[0];
+
+    expect(graph.points).toHaveLength(8);
+    expect(graph.points.filter((point) => point.source === "GPS")).toHaveLength(5);
+    expect(graph.points.filter((point) => point.source === "Radar")).toHaveLength(3);
+    expect(graph.tracks).toEqual(["A", "B"]);
+    expect(graph.series).toEqual(["GPS", "Radar A", "Radar B"]);
+  });
+
+  it("plots non-overlapping intervals and geographic points without valid timestamps", () => {
+    const noOverlap = buildGpsRadarOverlay(
+      [
+        { timestamp: "2026-08-24T10:00:00Z", latitude: 26, longitude: 83, rangeKm: 1 },
+        { timestamp: "invalid", latitude: 26.1, longitude: 83.1 },
+      ],
+      [{
+        trackId: "A",
+        records: [{
+          timestamp: "2026-08-24T11:00:00Z",
+          latitude: 27,
+          longitude: 84,
+          range: 2,
+        }],
+      }],
+      {},
+      "km",
+      { enabled: false },
+      { range: "km" },
+      {
+        radarMetadata: { coordinateSystem: "WGS84" },
+      },
+    );
+    const geographic = noOverlap.plots.find((plot) => plot.id === "gpsRadarGeographic");
+    const range = noOverlap.plots.find((plot) => plot.id === "gpsRadarTimeRange");
+    expect(geographic.points).toHaveLength(3);
+    expect(geographic.points.find((point) => point.timestamp === "invalid").utcTimestamp).toBeNull();
+    expect(range.points.map((point) => point.source)).toEqual(["GPS", "Radar"]);
+  });
+
+  it("normalizes equivalent azimuth ranges and excludes undeclared or different references", () => {
+    const gpsMetadata = {
+      azimuthReference: "TRUE_NORTH_CLOCKWISE",
+      azimuthRange: "0-360",
+      coordinateSystem: "WGS84",
+    };
+    const matchingMetadata = {
+      azimuthReference: "true north clockwise",
+      azimuthRange: "-180 to +180",
+      coordinateSystem: "EPSG:4326",
+    };
+    expect(
+      areAzimuthReferencesCompatible(gpsMetadata, matchingMetadata),
+    ).toBe(true);
+    expect(
+      areAzimuthReferencesCompatible(gpsMetadata, {
+        azimuthReference: "MAGNETIC_NORTH_CLOCKWISE",
+        azimuthRange: "0-360",
+        coordinateSystem: "WGS84",
+      }),
+    ).toBe(false);
+
+    const result = buildSelectedPlots(
+      [["timeVsAzimuth"]],
+      [{
+        timestamp: "2026-08-24T10:00:00Z",
+        azimuth: 350,
+      }],
+      [{
+        trackId: "A",
+        records: [{
+          timestamp: "2026-08-24T10:00:00Z",
+          azimuth: -10,
+        }],
+      }],
+      null,
+      { enabled: false },
+      { azimuth: "deg" },
+      "GPS_RADAR_COMBINED",
+      { gpsMetadata, radarMetadata: matchingMetadata },
+    );
+    expect(result.plots[0].points.map((point) => point.y)).toEqual([350, 350]);
+    expect(result.plots[0].points[1]).toMatchObject({
+      azimuth: -10,
+      normalizedAzimuth: 350,
+    });
+
+    const incompatible = buildSelectedPlots(
+      [["timeVsAzimuth"]],
+      [{ timestamp: "2026-08-24T10:00:00Z", azimuth: 350 }],
+      [{
+        trackId: "A",
+        records: [{ timestamp: "2026-08-24T10:00:00Z", azimuth: 10 }],
+      }],
+      null,
+      { enabled: false },
+      { azimuth: "deg" },
+      "GPS_RADAR_COMBINED",
+      { gpsMetadata, radarMetadata: {} },
+    );
+    expect(incompatible.plots[0].points.map((point) => point.source)).toEqual([
+      "GPS",
+    ]);
+    expect(incompatible.unavailable.join(" ")).toContain(
+      "angular reference is not declared compatible",
+    );
   });
 });
 

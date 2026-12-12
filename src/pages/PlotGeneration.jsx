@@ -38,6 +38,63 @@ const plotTypes = ["Scatter", "Line", "Bar", "Area"];
 const inputClass =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-400";
 
+function GraphTooltip({
+  active,
+  payload,
+  coordinate,
+  viewBox,
+  xLabel,
+  yLabel,
+  formatX,
+  formatY,
+}) {
+  if (!active || !payload?.length) return null;
+  const item = payload[0];
+  const point = item.payload || {};
+  const chartWidth = viewBox?.width ?? 0;
+  const placeLeft =
+    coordinate?.x != null && chartWidth
+      ? coordinate.x > chartWidth / 2
+      : false;
+  const verticalOffset =
+    coordinate?.y != null && coordinate.y < 48
+      ? "translateY(0)"
+      : "translateY(-50%)";
+
+  return (
+    <div
+      className="graph-tooltip rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-700"
+      style={{
+        width: "max-content",
+        maxWidth: 260,
+        borderColor: `${item.color || "#334155"}55`,
+        boxShadow: "0 10px 28px rgba(15,23,42,.16)",
+        marginLeft: placeLeft ? -14 : 14,
+        transform: `${placeLeft ? "translateX(-100%)" : "translateX(0)"} ${verticalOffset}`,
+      }}>
+      <p className="flex items-center gap-2 font-semibold text-slate-900">
+        <span
+          className="inline-block h-2.5 w-2.5 rounded-full"
+          style={{ backgroundColor: item.color || "#334155" }}
+        />
+        {item.name || yLabel}
+      </p>
+      {point.trackId && (
+        <p className="mt-1.5 text-slate-600">Track ID: {point.trackId}</p>
+      )}
+      {point.timestamp && (
+        <p className="mt-0.5 text-slate-600">Timestamp: {point.timestamp}</p>
+      )}
+      <p className="mt-1 text-slate-600">
+        {xLabel}: {formatX(point.rawX ?? point.x)}
+      </p>
+      <p className="text-slate-600">
+        {yLabel}: {formatY(point.rawY ?? point.y)}
+      </p>
+    </div>
+  );
+}
+
 function parsePlotFile(content, fileName) {
   if (fileName.toLowerCase().endsWith(".json")) {
     const parsed = JSON.parse(content);
@@ -779,11 +836,15 @@ function PlotGeneration() {
       <>
         <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
         <Tooltip
-          labelFormatter={(value) => axisValue(value)}
-          formatter={(value, _name, item) => [
-            item.payload.rawY,
-            yLabel || yField,
-          ]}
+          shared={false}
+          content={
+            <GraphTooltip
+              xLabel={xLabel || xField}
+              yLabel={yLabel || yField}
+              formatX={axisValue}
+              formatY={formatNumber}
+            />
+          }
         />
         <Legend onClick={() => setSeriesVisible((visible) => !visible)} />
         <Brush dataKey="x" height={20} />

@@ -48,6 +48,7 @@
       "dist/**/*",
       "electron/**/*",
       "backend/**/*",
+      "config/**/*",
       ".env.example",
       "package.json"
     ],

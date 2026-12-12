@@ -1,0 +1,28 @@
+{
+  "_comment": "Active mode is selected by 'mode'. DEMO values are development-only dummies. Fill the LIVE section with the real Radar core multicast groups, ports and interface IPv4 address; LIVE never falls back to DEMO values.",
+  "mode": "DEMO",
+  "modes": {
+    "DEMO": {
+      "channels": [
+        { "id": "track", "channelId": "01", "name": "Track", "sender": "RDP", "receiver": "OWS", "multicastGroup": "239.255.10.1", "port": 50101, "networkInterface": "127.0.0.1", "mode": "DEMO", "enabled": true },
+        { "id": "plot", "channelId": "02", "name": "Plot", "sender": "MBP", "receiver": "RDP", "multicastGroup": "239.255.10.2", "port": 50102, "networkInterface": "127.0.0.1", "mode": "DEMO", "enabled": true },
+        { "id": "detection", "channelId": "03", "name": "Detection", "sender": "SP", "receiver": "MBP", "multicastGroup": "239.255.10.3", "port": 50103, "networkInterface": "127.0.0.1", "mode": "DEMO", "enabled": true },
+        { "id": "dwellPlayedStatus", "channelId": "04", "name": "Dwell Played Status", "sender": "RRM", "receiver": "DEBUG", "multicastGroup": "239.255.10.4", "port": 50104, "networkInterface": "127.0.0.1", "mode": "DEMO", "enabled": true },
+        { "id": "dwellRequest", "channelId": "05", "name": "Dwell Request", "sender": "RDP", "receiver": "RRM", "multicastGroup": "239.255.10.5", "port": 50105, "networkInterface": "127.0.0.1", "mode": "DEMO", "enabled": true },
+        { "id": "spSyncError", "channelId": "06", "name": "SP Sync Error", "sender": "SP", "receiver": "DEBUG", "multicastGroup": "239.255.10.6", "port": 50106, "networkInterface": "127.0.0.1", "mode": "DEMO", "enabled": true },
+        { "id": "stmSp", "channelId": "07", "name": "STM_SP", "sender": "STM", "receiver": "SP", "multicastGroup": "239.255.10.7", "port": 50107, "networkInterface": "127.0.0.1", "mode": "DEMO", "enabled": true }
+      ]
+    },
+    "LIVE": {
+      "channels": [
+        { "id": "track", "channelId": "01", "name": "Track", "sender": "RDP", "receiver": "OWS", "multicastGroup": "", "port": null, "networkInterface": "", "mode": "LIVE", "enabled": true },
+        { "id": "plot", "channelId": "02", "name": "Plot", "sender": "MBP", "receiver": "RDP", "multicastGroup": "", "port": null, "networkInterface": "", "mode": "LIVE", "enabled": true },
+        { "id": "detection", "channelId": "03", "name": "Detection", "sender": "SP", "receiver": "MBP", "multicastGroup": "", "port": null, "networkInterface": "", "mode": "LIVE", "enabled": true },
+        { "id": "dwellPlayedStatus", "channelId": "04", "name": "Dwell Played Status", "sender": "RRM", "receiver": "DEBUG", "multicastGroup": "", "port": null, "networkInterface": "", "mode": "LIVE", "enabled": true },
+        { "id": "dwellRequest", "channelId": "05", "name": "Dwell Request", "sender": "RDP", "receiver": "RRM", "multicastGroup": "", "port": null, "networkInterface": "", "mode": "LIVE", "enabled": true },
+        { "id": "spSyncError", "channelId": "06", "name": "SP Sync Error", "sender": "SP", "receiver": "DEBUG", "multicastGroup": "", "port": null, "networkInterface": "", "mode": "LIVE", "enabled": true },
+        { "id": "stmSp", "channelId": "07", "name": "STM_SP", "sender": "STM", "receiver": "SP", "multicastGroup": "", "port": null, "networkInterface": "", "mode": "LIVE", "enabled": true }
+      ]
+    }
+  }
+}

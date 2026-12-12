@@ -32,12 +32,13 @@ import { calculateGpsParameters } from "../services/gps/gpsCalculationService";
 import {
   createGpsPlotDataset,
   clearRadarPlotDataset,
+  GPS_PLOT_DATASET_METADATA,
   saveGpsPlotDataset,
   saveRadarPlotDataset,
 } from "../services/gps/gpsPlotDatasetService";
 import {
   calculatePaddedDomain,
-  buildGpsRadarOverlay,
+  CONFIRMED_RADAR_AZIMUTH_METADATA,
   buildGpsTrajectoryPlot,
   buildSelectedPlots,
   getBrushSelectionForXRange,
@@ -85,15 +86,10 @@ const plotOptions = [
   ["pri", "PRI", "time", "pri"],
   ["timeVsPrf", "Time Vs PRF", "time", "prf"],
   ["gpsTrajectory", "Latitude vs Longitude (GPS Trajectory)"],
-  ["gpsRadarGeographic", "GPS + Radar Geographic Overlay"],
-  ["gpsRadarTimeRange", "GPS + Radar Range (Synchronized Time)"],
 ];
 const specialPlotIds = new Set([
   "gpsTrajectory",
-  "gpsRadarGeographic",
-  "gpsRadarTimeRange",
 ]);
-const GPS_RADAR_SYNC_TOLERANCE_SECONDS = 1;
 const inputClass =
   "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 const buttonClass =
@@ -109,10 +105,10 @@ const plotColors = [
   "#db2777",
 ];
 
-function Panel({ title, eyebrow, children, className = "" }) {
+function Panel({ title, eyebrow, children, className = "", hideOuterBorder = false }) {
   return (
     <section
-      className={`dashboard-section rounded-2xl border border-slate-200 bg-white p-5 shadow-panel ${className}`}>
+      className={`dashboard-section rounded-2xl border border-slate-200 bg-white p-5 shadow-panel ${hideOuterBorder ? "dashboard-section-borderless" : ""} ${className}`}>
       <div className="dashboard-section-heading dashboard-panel-heading mb-4 flex items-center justify-between">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-blue-600">
@@ -191,7 +187,16 @@ function getLinePoint(row, series) {
     : null;
 }
 
-function PlotTooltip({ active, payload, label }) {
+function PlotTooltip({
+  active,
+  payload,
+  coordinate,
+  viewBox,
+  xAxisLabel = "X",
+  yAxisLabel = "Y",
+  formatValue = (value) => String(value),
+  selected = false,
+}) {
   if (!active || !payload?.length) return null;
   const activeItems = payload.flatMap((item) => {
     if (item.value == null) return [];
@@ -213,142 +218,65 @@ function PlotTooltip({ active, payload, label }) {
     activeItem.payload?.stroke ||
     activeItem.payload?.fill ||
     "#334155";
-  const unit = (field, gpsUnit) =>
-    point.source === "GPS"
-      ? gpsUnit
-      : getRadarUnitInfo(field, point.units?.[field]).sourceLabel ||
-        "unit not configured";
-  const measurement = (value, field, gpsUnit) =>
-    value == null ? null : `${value} ${unit(field, gpsUnit)}`;
-  const additionalParameters = Object.entries(point.rawData || {}).filter(
-    ([field, value]) =>
-      value != null &&
-      !knownRecordFieldNames.has(field.toLowerCase().replace(/[^a-z0-9]/g, "")),
-  );
+  const timestamp = point.utcTimestamp || point.timestamp || null;
+  const chartWidth = viewBox?.width ?? 0;
+  const placeLeft = coordinate?.x != null && chartWidth
+    ? coordinate.x > chartWidth / 2
+    : false;
+  const verticalOffset = coordinate?.y != null
+    ? coordinate.y < 48
+      ? "translateY(0)"
+      : "translateY(-50%)"
+    : "none";
+  const horizontalOffset = placeLeft ? "translateX(-100%)" : "translateX(0)";
   return (
     <div
-      className="max-h-80 max-w-xs overflow-auto rounded-lg border bg-white p-3 text-xs shadow-lg"
-      style={{ borderColor: `${color}66` }}>
-      <p className="flex items-center gap-2 font-semibold" style={{ color }}>
+      className="graph-tooltip rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-700"
+      style={{
+        width: "max-content",
+        maxWidth: 260,
+        borderColor: `${color}55`,
+        boxShadow: "0 10px 28px rgba(15,23,42,.16)",
+        marginLeft: selected ? 0 : placeLeft ? -14 : 14,
+        marginTop: selected ? 0 : coordinate?.y != null ? 0 : 8,
+        transform: selected ? "none" : `${horizontalOffset} ${verticalOffset}`,
+      }}>
+      <p className="flex items-center gap-2 font-semibold text-slate-900">
         <span
           aria-hidden="true"
           className="inline-block h-2.5 w-2.5 rounded-full"
           style={{ backgroundColor: color }}
         />
-        {activeItem.name}: {activeItem.value}
+        {activeItem.name}
       </p>
-      {point.utcTimestamp && (
-        <p className="mt-1 text-slate-600">
-          UTC Timestamp: {point.utcTimestamp}
-        </p>
-      )}
-      {!point.utcTimestamp && point.timestamp && (
-        <p className="mt-1 text-slate-600">
-          Timestamp (source): {point.timestamp}
-        </p>
-      )}
-      {point.elapsedTime != null && (
-        <p className="text-slate-600">
-          Elapsed Time: {point.elapsedTime} sec
-        </p>
-      )}
       {point.trackId && (
-        <p className="text-slate-600">Track ID: {point.trackId}</p>
+        <p className="mt-1.5 text-slate-600">Track ID: {point.trackId}</p>
       )}
-      {point.recordNumber != null && (
-        <p className="text-slate-600">Record Number: {point.recordNumber}</p>
+      <p className="mt-0.5 text-slate-600">Source: {point.source || activeItem.name}</p>
+      {timestamp && (
+        <p className="mt-0.5 text-slate-600">Timestamp: {timestamp}</p>
       )}
-      {point.latitude != null && point.longitude != null && (
-        <p className="text-slate-600">
-          Position: {point.latitude} {unit("latitude", "deg")},{" "}
-          {point.longitude} {unit("longitude", "deg")}
-        </p>
-      )}
-      {point.altitude != null && (
-        <p className="text-slate-600">
-          Altitude: {measurement(point.altitude, "altitude", "m")}
-        </p>
-      )}
-      {point.east != null && point.north != null && point.up != null && (
-        <p className="text-slate-600">
-          ENU: {point.east}, {point.north}, {point.up} m
-        </p>
-      )}
-      {point.range != null && point.rangeKm == null && (
-        <p className="text-slate-600">
-          Range: {measurement(point.range, "range", "m")}
-        </p>
-      )}
-      {point.rangeKm != null && (
-        <p className="text-slate-600">Range: {point.rangeKm} km</p>
-      )}
-      {point.azimuth != null && (
-        <p className="text-slate-600">
-          Azimuth: {measurement(point.azimuth, "azimuth", "deg")}
-        </p>
-      )}
-      {point.elevation != null && (
-        <p className="text-slate-600">
-          Elevation: {measurement(point.elevation, "elevation", "deg")}
-        </p>
-      )}
-      {point.height != null && (
-        <p className="text-slate-600">
-          Radar Height: {measurement(point.height, "height", "m")}
-        </p>
-      )}
-      {point.snr != null && (
-        <p className="text-slate-600">
-          SNR: {measurement(point.snr, "snr", "unit not configured")}
-        </p>
-      )}
-      {point.rcs != null && (
-        <p className="text-slate-600">
-          RCS: {measurement(point.rcs, "rcs", "unit not configured")}
-        </p>
-      )}
-      {point.speed != null && (
-        <p className="text-slate-600">
-          Speed: {measurement(point.speed, "speed", "unit not configured")}
-        </p>
-      )}
-      {point.heading != null && (
-        <p className="text-slate-600">
-          Heading: {measurement(point.heading, "heading", "deg")}
-        </p>
-      )}
-      {point.pri != null && (
-        <p className="text-slate-600">
-          PRI: {measurement(point.pri, "pri", "unit not configured")}
-        </p>
-      )}
-      {point.prf != null && (
-        <p className="text-slate-600">
-          PRF: {measurement(point.prf, "prf", "unit not configured")}
-        </p>
-      )}
-      {additionalParameters.length > 0 && (
-        <div className="mt-2 border-t border-slate-100 pt-2">
-          <p className="font-semibold text-slate-700">
-            Additional parameters
-          </p>
-          {additionalParameters.map(([field, value]) => (
-            <p key={field} className="text-slate-600">
-              {field}:{" "}
-              {typeof value === "object" ? JSON.stringify(value) : String(value)}
-            </p>
-          ))}
-        </div>
-      )}
-      {label != null && (
-        <p className="mt-1 text-slate-500">X: {label}</p>
-      )}
+      <p className="mt-1 text-slate-600">
+        {xAxisLabel}: {formatValue(point.x)}
+      </p>
+      <p className="text-slate-600">
+        {yAxisLabel}: {formatValue(point.y)}
+      </p>
     </div>
   );
 }
 
 function csvCell(value) {
   return `"${String(value ?? "").replace(/"/g, '""')}"`;
+}
+
+const AZIMUTH_DOMAIN = [0, 360];
+const AZIMUTH_TICKS = [0, 90, 180, 270, 360];
+const AZIMUTH_LABELS = { 0: "North", 90: "East", 180: "South", 270: "West", 360: "North" };
+
+function formatAzimuthTick(value) {
+  const label = AZIMUTH_LABELS[Number(value)];
+  return label ? `${value}° ${label}` : formatAxisTick(value);
 }
 
 function formatAxisTick(value) {
@@ -588,6 +516,7 @@ function AnalysisTools() {
     selected: [],
     rangeUnit: null,
     units: {},
+    metadata: {},
     status: "Ready",
     error: "",
     demo: false,
@@ -598,12 +527,13 @@ function AnalysisTools() {
     hiddenSeries: {},
     brushWindows: {},
     selectedPoint: null,
-    synchronization: null,
     warning: "",
     error: "",
+    exportStatus: "",
   });
   const [activePlotMode, setActivePlotMode] = useState(null);
   const panGestureRef = useRef(null);
+  const selectedPointPanelRef = useRef(null);
   const [offset, setOffset] = useState({
     range: 0,
     azimuth: 0,
@@ -624,6 +554,7 @@ function AnalysisTools() {
         radar.selected,
         radar.rangeUnit,
         radar.units,
+        radar.metadata,
       );
     } catch (error) {
       setRadar((current) => ({
@@ -631,7 +562,7 @@ function AnalysisTools() {
         error: `Radar data could not be shared with Plot Generation: ${error.message}`,
       }));
     }
-  }, [radar.tracks, radar.selected, radar.rangeUnit, radar.units]);
+  }, [radar.tracks, radar.selected, radar.rangeUnit, radar.units, radar.metadata]);
   const readGps = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -862,6 +793,7 @@ function AnalysisTools() {
         selected: [],
         rangeUnit: parsed.rangeUnit,
         units: parsed.units,
+        metadata: parsed.metadata,
         status: `Loaded ${parsed.tracks.length} tracks`,
         error: parsed.tracks.length
           ? ""
@@ -876,6 +808,7 @@ function AnalysisTools() {
         selected: [],
         rangeUnit: null,
         units: {},
+        metadata: {},
         status: "Parse failed",
         error: error.message,
       }));
@@ -904,7 +837,6 @@ function AnalysisTools() {
       hiddenSeries: {},
       brushWindows: {},
       selectedPoint: null,
-      synchronization: null,
       warning: "",
       error: "",
     }));
@@ -943,33 +875,7 @@ function AnalysisTools() {
       }));
 
     try {
-      let synchronization = null;
-      let synchronizationPlots = [];
       let warnings = [];
-      if (mode === "GPS_RADAR_COMBINED") {
-        const selectedSpecialPlots = new Set(
-          selectedOptions
-            .map(([id]) => id)
-            .filter((id) => id === "gpsRadarGeographic" || id === "gpsRadarTimeRange"),
-        );
-        synchronization = buildGpsRadarOverlay(
-          dataset.gpsRecords,
-          dataset.radarTracks,
-          gps.reference,
-          radar.rangeUnit,
-          GPS_RADAR_SYNC_TOLERANCE_SECONDS,
-          offset,
-          radar.units,
-          {
-            includeGeographic: selectedSpecialPlots.has("gpsRadarGeographic"),
-            includeRange: selectedSpecialPlots.has("gpsRadarTimeRange"),
-          },
-        );
-        dataset.gpsRecords = synchronization.synchronizedGpsRecords;
-        dataset.radarTracks = synchronization.synchronizedRadarTracks;
-        synchronizationPlots = synchronization.plots;
-        warnings.push(...synchronization.warnings);
-      }
 
       const parameterOptions = selectedOptions.filter(
         ([id]) => !specialPlotIds.has(id),
@@ -1000,9 +906,16 @@ function AnalysisTools() {
         offset,
         radar.units,
         mode,
+        {
+          gpsMetadata: GPS_PLOT_DATASET_METADATA,
+          radarMetadata: {
+            ...CONFIRMED_RADAR_AZIMUTH_METADATA,
+            ...radar.metadata,
+          },
+        },
       );
       warnings.push(...generated.unavailable);
-      let results = [...generated.plots, ...synchronizationPlots];
+      let results = generated.plots;
       if (mode === "GPS_ONLY" && plot.selected.includes("gpsTrajectory")) {
         results.unshift(buildGpsTrajectoryPlot(dataset.gpsRecords));
       }
@@ -1015,7 +928,6 @@ function AnalysisTools() {
         hiddenSeries: {},
         brushWindows: {},
         selectedPoint: null,
-        synchronization: synchronization?.synchronization || null,
         warning: [...new Set(warnings)].join("\n"),
         error: "",
       }));
@@ -1032,8 +944,8 @@ function AnalysisTools() {
         ...current,
         results: [],
         selectedPoint: null,
+        exportStatus: "",
         warning: "",
-        synchronization: null,
         error: error.message,
       }));
       setActivePlotMode(null);
@@ -1042,42 +954,57 @@ function AnalysisTools() {
   const plotRadar = () => runPlotMode("RADAR_ONLY");
   const plotGps = () => runPlotMode("GPS_ONLY");
   const plotCombined = () => runPlotMode("GPS_RADAR_COMBINED");
-  const savePlotData = (format) => {
-    if (!plot.results.length) return;
-    if (format === "json") {
-      downloadText(
-        JSON.stringify(
-          {
-            metadata: {
-              coordinateSystem: "WGS84",
-              source: "EXTRACTED_GPS_AND_RADAR_DATA",
-              plotMode: plot.results[0]?.mode || null,
-              synchronization: plot.synchronization,
-            },
-            plots: plot.results.map((result) => ({
-              id: result.id,
-              title: result.title,
-              mode: result.mode || "",
-              source: result.source,
-              xAxisLabel: result.xAxisLabel,
-              yAxisLabel: result.yAxisLabel,
-              trackIds: result.tracks || [],
-              units: {
-                x: result.xAxisLabel.match(/\(([^)]+)\)/)?.[1] || null,
-                y: result.yAxisLabel.match(/\(([^)]+)\)/)?.[1] || null,
+  const savePlotData = (format, plotId) => {
+    const result = plot.results.find((item) => item.id === plotId);
+    if (!result) {
+      setPlot((current) => ({
+        ...current,
+        exportStatus: "",
+        error: "The selected graph could not be found for export.",
+      }));
+      return;
+    }
+    const baseName =
+      result.title
+        .replace(/Latitude\s+vs\s+Longitude/gi, "Latitude_vs_Longitude")
+        .replace(/GPS\s*\+\s*Radar/gi, "GPS_Radar")
+        .replace(/[^a-z0-9]+/gi, "_")
+        .replace(/^_+|_+$/g, "")
+        .replace(/_+/g, "_") || "analysis_plot";
+    try {
+      if (format === "json") {
+        downloadText(
+          JSON.stringify(
+            {
+              metadata: {
+                id: result.id,
+                title: result.title,
+                mode: result.mode || "",
+                source: result.source,
+                xAxisLabel: result.xAxisLabel,
+                yAxisLabel: result.yAxisLabel,
+                trackIds: result.tracks || [],
+                units: {
+                  x: result.xAxisLabel.match(/\(([^)]+)\)/)?.[1] || null,
+                  y: result.yAxisLabel.match(/\(([^)]+)\)/)?.[1] || null,
+                },
               },
               records: result.points,
               statistics: result.statistics || undefined,
-            })),
-          },
-          null,
-          2,
-        ),
-        "analysis_plot_data.json",
-        "application/json",
-      );
-      return;
-    }
+            },
+            null,
+            2,
+          ),
+          `${baseName}.json`,
+          "application/json",
+        );
+        setPlot((current) => ({
+          ...current,
+          error: "",
+          exportStatus: `${result.title} JSON exported successfully.`,
+        }));
+        return;
+      }
     const columns = [
       "Plot",
       "Plot Mode",
@@ -1130,8 +1057,7 @@ function AnalysisTools() {
         ? getRadarUnitInfo(field, point.units?.[field]).sourceLabel ||
           "unit not configured"
         : gpsUnit || "unit not configured";
-    const rows = plot.results.flatMap((result) =>
-      result.points.map((point) => [
+      const rows = result.points.map((point) => [
         result.title,
         result.mode || "",
         point.source,
@@ -1177,16 +1103,27 @@ function AnalysisTools() {
         point.prf,
         sourceUnit(point, "prf"),
         JSON.stringify(point.rawData ?? {}),
-      ]),
-    );
+      ]);
     downloadText(
       [
         columns.map(csvCell).join(","),
         ...rows.map((row) => row.map(csvCell).join(",")),
       ].join("\r\n"),
-      "analysis_plot_data.csv",
+      `${baseName}.csv`,
       "text/csv",
     );
+      setPlot((current) => ({
+        ...current,
+        error: "",
+        exportStatus: `${result.title} CSV exported successfully.`,
+      }));
+    } catch (error) {
+      setPlot((current) => ({
+        ...current,
+        exportStatus: "",
+        error: `Could not export ${result.title}: ${error.message}`,
+      }));
+    }
   };
   const savePlotPng = async (plotId) => {
     const chartContainer = document.getElementById(`analysis-plot-${plotId}`);
@@ -1292,11 +1229,18 @@ function AnalysisTools() {
       };
     });
   const selectPlotPoint = (plotId, point) => {
-    if (!point) return;
+    const resolvedPoint = point?.payload ?? point;
+    if (!resolvedPoint) return;
     setPlot((current) => ({
       ...current,
-      selectedPoint: { plotId, point },
+      selectedPoint: { plotId, point: resolvedPoint },
     }));
+    requestAnimationFrame(() => {
+      selectedPointPanelRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    });
   };
   const selectNearestLinePoint = (
     event,
@@ -1445,33 +1389,6 @@ function AnalysisTools() {
     if (panGestureRef.current?.pointerId === event.pointerId)
       panGestureRef.current = null;
   };
-  const zoomChartAtPointer = (event, plotId, data, chartDomain) => {
-    const chart = event.currentTarget.querySelector("svg.recharts-surface");
-    if (
-      !chart ||
-      event.target.closest?.("svg.recharts-surface") !== chart ||
-      event.target.closest?.(".recharts-brush")
-    )
-      return;
-    const plotBounds = chart
-      .querySelector(".recharts-cartesian-grid")
-      ?.getBoundingClientRect();
-    if (
-      !plotBounds ||
-      event.clientX < plotBounds.left ||
-      event.clientX > plotBounds.right ||
-      !chartDomain
-    )
-      return;
-    event.preventDefault();
-    const fraction = Math.max(
-      0,
-      Math.min(1, (event.clientX - plotBounds.left) / plotBounds.width),
-    );
-    const anchorX =
-      chartDomain[0] + fraction * (chartDomain[1] - chartDomain[0]);
-    zoomPlot(plotId, data, event.deltaY < 0 ? 0.8 : 1.25, anchorX);
-  };
   const updateBrushWindow = (plotId, range, data) => {
     const selectedRange = getBrushXRange(data, range);
     if (!selectedRange) return;
@@ -1595,7 +1512,8 @@ function AnalysisTools() {
         <Panel
           title="GPS"
           eyebrow="01 / Input and processing"
-          className="section-accent-blue">
+          className="section-accent-blue"
+          hideOuterBorder>
           <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
             <label className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600">
               <Upload className="h-4 w-4 shrink-0" />
@@ -1893,7 +1811,8 @@ function AnalysisTools() {
         <Panel
           title="Radar Track"
           eyebrow="02 / Track extraction"
-          className="section-accent-orange">
+          className="section-accent-orange"
+          hideOuterBorder>
           <div className="flex gap-2">
             <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600">
               <Upload className="h-4 w-4" />
@@ -1914,6 +1833,7 @@ function AnalysisTools() {
                   selected: [],
                   rangeUnit: null,
                   units: {},
+                  metadata: {},
                   status: "Ready",
                   error: "",
                   demo: false,
@@ -2065,7 +1985,8 @@ function AnalysisTools() {
       <Panel
         title="Plot Generation"
         eyebrow="03 / Visualization"
-        className="section-accent-cyan">
+        className="section-accent-cyan"
+        hideOuterBorder>
         <div className="text-sm">
           <label className="flex items-center gap-2">
             <input
@@ -2150,7 +2071,7 @@ function AnalysisTools() {
                 hiddenSeries: {},
                 brushWindows: {},
                 selectedPoint: null,
-                synchronization: null,
+                exportStatus: "",
                 warning: "",
                 error: "",
               }));
@@ -2165,16 +2086,11 @@ function AnalysisTools() {
             {plot.error}
           </p>
         )}
-        {plot.synchronization && (
+        {plot.exportStatus && (
           <p
             role="status"
-            className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
-            Synchronized interval: {plot.synchronization.commonStart} to{" "}
-            {plot.synchronization.commonEnd}. GPS records matched within{" "}
-            {plot.synchronization.toleranceSeconds} sec:{" "}
-            {plot.synchronization.matchedGpsRecords}/
-            {plot.synchronization.gpsRecordsInWindow}; Radar records in range:{" "}
-            {plot.synchronization.radarRecordsInWindow}.
+            className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+            {plot.exportStatus}
           </p>
         )}
         {plot.warning && (
@@ -2191,31 +2107,9 @@ function AnalysisTools() {
         )}
         {plot.results.length > 0 && (
           <div className="mt-5 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setPlot((current) => ({ ...current, brushWindows: {} }))
-              }
-              className={`${buttonClass} border border-slate-200 bg-white text-slate-700`}>
-              Reset Zoom
-            </button>
-            <button
-              type="button"
-              onClick={() => savePlotData("csv")}
-              className={`${buttonClass} border border-slate-200 bg-white text-slate-700`}>
-              <Download className="h-4 w-4" />
-              Export CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => savePlotData("json")}
-              className={`${buttonClass} border border-slate-200 bg-white text-slate-700`}>
-              <FileDown className="h-4 w-4" />
-              Export JSON
-            </button>
             <p className="self-center text-xs text-slate-500">
               Drag brush handles to set the range, drag its selection to pan,
-              use the mouse wheel to zoom, or Shift-drag the chart to pan.
+              or Shift-drag the chart to pan.
               Click legend entries to toggle tracks.
             </p>
           </div>
@@ -2263,13 +2157,22 @@ function AnalysisTools() {
                   ? calculatePaddedDomain([selectedRange.startX])
                   : [selectedRange.startX, selectedRange.endX]
                 : calculatePaddedDomain(plottedPoints.map((point) => point.x));
-              const yDomain = calculatePaddedDomain(
-                plottedPoints.map((point) => point.y),
-              );
+              const yDomain = result.isAzimuth
+                ? AZIMUTH_DOMAIN
+                : calculatePaddedDomain(
+                    plottedPoints.map((point) => point.y),
+                  );
               const yAxisLayout = calculateYAxisLayout(
                 yDomain,
-                formatAxisTick,
+                result.isAzimuth ? formatAzimuthTick : formatAxisTick,
               );
+              const yTickProps = result.isAzimuth
+                ? {
+                    ticks: AZIMUTH_TICKS,
+                    interval: 0,
+                    tickFormatter: formatAzimuthTick,
+                  }
+                : { tickCount: 6, tickFormatter: formatAxisTick };
               const chartMargin = {
                 top: 16,
                 right: 24,
@@ -2315,30 +2218,61 @@ function AnalysisTools() {
                       </p>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      aria-label={`Zoom in ${result.title}`}
-                      title="Zoom in"
-                      onClick={() => zoomPlot(result.id, chartData, 0.8)}
-                      className={`${buttonClass} border border-slate-200 bg-white text-slate-700`}>
-                      <ZoomIn className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Zoom out ${result.title}`}
-                      title="Zoom out"
-                      onClick={() => zoomPlot(result.id, chartData, 1.25)}
-                      className={`${buttonClass} border border-slate-200 bg-white text-slate-700`}>
-                      <ZoomOut className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => savePlotPng(result.id)}
-                      className={`${buttonClass} border border-slate-200 bg-white text-slate-700`}>
-                      <FileDown className="h-4 w-4" />
-                      Save PNG
-                    </button>
+                  <div className="ml-auto flex max-w-full flex-col items-end gap-2">
+                    <div className="flex w-full flex-nowrap justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPlot((current) => {
+                            const brushWindows = { ...current.brushWindows };
+                            delete brushWindows[result.id];
+                            return { ...current, brushWindows, exportStatus: "" };
+                          })
+                        }
+                        className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
+                        <RotateCcw className="h-4 w-4" />
+                        Reset Zoom
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Zoom in ${result.title}`}
+                        title="Zoom in"
+                        onClick={() => zoomPlot(result.id, chartData, 0.8)}
+                        className={`${buttonClass} h-9 w-9 px-0 border border-slate-200 bg-white text-slate-700`}>
+                        <ZoomIn className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Zoom out ${result.title}`}
+                        title="Zoom out"
+                        onClick={() => zoomPlot(result.id, chartData, 1.25)}
+                        className={`${buttonClass} h-9 w-9 px-0 border border-slate-200 bg-white text-slate-700`}>
+                        <ZoomOut className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="flex w-full flex-nowrap justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => savePlotData("csv", result.id)}
+                        className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
+                        <Download className="h-4 w-4" />
+                        Export CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => savePlotData("json", result.id)}
+                        className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
+                        <FileDown className="h-4 w-4" />
+                        Export JSON
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => savePlotPng(result.id)}
+                        className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
+                        <FileDown className="h-4 w-4" />
+                        Save PNG
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div
@@ -2349,10 +2283,7 @@ function AnalysisTools() {
                   }
                   onPointerMove={moveChartPan}
                   onPointerUp={endChartPan}
-                  onPointerCancel={endChartPan}
-                  onWheel={(event) =>
-                    zoomChartAtPointer(event, result.id, chartData, xDomain)
-                  }>
+                  onPointerCancel={endChartPan}>
                   <ResponsiveContainer width="100%" height="100%">
                     {result.kind === "scatter" ? (
                       <ScatterChart data={result.points} margin={chartMargin}>
@@ -2382,10 +2313,9 @@ function AnalysisTools() {
                           dataKey="y"
                           width={yAxisLayout.width}
                           domain={yDomain}
-                          tickCount={6}
+                          {...yTickProps}
                           minTickGap={24}
                           tickMargin={yAxisLayout.tickMargin}
-                          tickFormatter={formatAxisTick}
                           name={result.yAxisLabel}
                           tick={{ fontSize: 10 }}
                           label={{
@@ -2398,7 +2328,16 @@ function AnalysisTools() {
                             fontWeight: 600,
                           }}
                         />
-                        <Tooltip shared={false} content={<PlotTooltip />} />
+                        <Tooltip
+                          shared={false}
+                          content={
+                            <PlotTooltip
+                              xAxisLabel={result.xAxisLabel}
+                              yAxisLabel={result.yAxisLabel}
+                              formatValue={formatAxisTick}
+                            />
+                          }
+                        />
                         <Brush
                           dataKey="x"
                           height={24}
@@ -2471,10 +2410,9 @@ function AnalysisTools() {
                           type="number"
                           width={yAxisLayout.width}
                           domain={yDomain}
-                          tickCount={6}
+                          {...yTickProps}
                           minTickGap={24}
                           tickMargin={yAxisLayout.tickMargin}
-                          tickFormatter={formatAxisTick}
                           tick={{ fontSize: 10 }}
                           label={{
                             value: result.yAxisLabel,
@@ -2486,7 +2424,16 @@ function AnalysisTools() {
                             fontWeight: 600,
                           }}
                         />
-                        <Tooltip shared={false} content={<PlotTooltip />} />
+                        <Tooltip
+                          shared={false}
+                          content={
+                            <PlotTooltip
+                              xAxisLabel={result.xAxisLabel}
+                              yAxisLabel={result.yAxisLabel}
+                              formatValue={formatAxisTick}
+                            />
+                          }
+                        />
                         <Brush
                           dataKey="x"
                           height={24}
@@ -2567,28 +2514,40 @@ function AnalysisTools() {
                   </ResponsiveContainer>
                 </div>
                 {selectedPoint && (
-                  <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3">
+                  <div
+                    ref={selectedPointPanelRef}
+                    key={`${selectedPoint.plotId}-${selectedPoint.x}-${selectedPoint.y}-${selectedPoint.trackId ?? ""}-${selectedPoint.timestamp ?? ""}`}
+                    className="selected-data-point-panel mt-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3">
                     <p className="mb-2 text-xs font-semibold text-slate-700">
                       Selected data point · click another point to update
                     </p>
-                    <PlotTooltip
-                      active
-                      payload={[
-                        {
-                          value: selectedPoint.y,
-                          name: selectedPoint.series,
-                          payload: selectedPoint,
-                          color:
-                            plotColors[
-                              Math.max(
-                                0,
-                                result.series.indexOf(selectedPoint.series),
-                              ) % plotColors.length
-                            ],
-                        },
-                      ]}
-                      label={formatAxisTick(selectedPoint.x)}
-                    />
+                    <div className="max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                      {Object.entries(
+                        selectedPoint.rawData &&
+                        typeof selectedPoint.rawData === "object" &&
+                        !Array.isArray(selectedPoint.rawData)
+                          ? selectedPoint.rawData
+                          : typeof selectedPoint.rawData === "string"
+                            ? { "Raw record": selectedPoint.rawData }
+                            : selectedPoint,
+                      )
+                        .filter(([field, value]) =>
+                          value != null &&
+                          !["rawData", "details", "sourceRow"].includes(field),
+                        )
+                        .map(([field, value]) => (
+                          <div
+                            key={field}
+                            className="grid grid-cols-[minmax(120px,180px)_1fr] gap-3 border-b border-slate-100 py-1 last:border-b-0">
+                            <span className="font-semibold text-slate-700">{field}</span>
+                            <span className="break-all text-slate-600">
+                              {typeof value === "object"
+                                ? JSON.stringify(value)
+                                : String(value)}
+                            </span>
+                          </div>
+                        ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -2600,7 +2559,8 @@ function AnalysisTools() {
       <Panel
         title="Offset"
         eyebrow="04 / Optional correction"
-        className="section-accent-violet">
+        className="section-accent-violet"
+        hideOuterBorder>
         <div className="grid gap-3 sm:grid-cols-4">
           {[
             ["range", "Range", "Km"],

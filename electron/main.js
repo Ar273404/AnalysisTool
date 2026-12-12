@@ -280,6 +280,73 @@ if (!hasSingleInstanceLock) {
     return { canceled: false, path: outputPath };
   });
 
+  ipcMain.handle("dialog:saveDataReaderFile", async (event, request) => {
+    if (!trustedIpcEvent(event))
+      throw new Error("Untrusted Data Reader export request.");
+    if (
+      !request ||
+      typeof request.stream !== "string" ||
+      typeof request.format !== "string"
+    )
+      throw new TypeError("Data Reader export request is invalid.");
+    if (!backend) throw new Error("Data Reader backend is not ready.");
+    const sourcePath = backend
+      .getService()
+      .getRecordingFile(request.stream, request.format);
+    const extension = path.extname(sourcePath).slice(1);
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: path.basename(sourcePath),
+      filters: [{ name: `${extension.toUpperCase()} files`, extensions: [extension] }],
+    });
+    if (canceled || !filePath) return { canceled: true, path: null };
+    const outputPath =
+      path.extname(filePath).toLowerCase() === `.${extension}`
+        ? filePath
+        : `${filePath}.${extension}`;
+    await fs.promises.copyFile(sourcePath, outputPath);
+    if (extension === "bin") {
+      const metaPath = backend
+        .getService()
+        .getRecordingFile(request.stream, "binMeta");
+      await fs.promises.copyFile(
+        metaPath,
+        `${outputPath.replace(/\.bin$/i, "")}.bin.meta.json`,
+      );
+    }
+    return { canceled: false, path: outputPath };
+  });
+
+  ipcMain.handle("dialog:saveAllDataReaderFiles", async (event, streamIds) => {
+    if (!trustedIpcEvent(event))
+      throw new Error("Untrusted Data Reader export request.");
+    if (!Array.isArray(streamIds) || streamIds.some((id) => typeof id !== "string"))
+      throw new TypeError("Data Reader channel selection is invalid.");
+    if (!backend) throw new Error("Data Reader backend is not ready.");
+    const files = backend.getService().getRecordingFiles(streamIds);
+    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+      properties: ["openDirectory", "createDirectory"],
+      title: "Choose a folder for all channel recordings",
+    });
+    if (canceled || !filePaths.length)
+      return { canceled: true, paths: [] };
+    const savedPaths = [];
+    for (const file of files) {
+      const base = path.parse(file.name);
+      let outputPath = path.join(filePaths[0], file.name);
+      let suffix = 1;
+      while (fs.existsSync(outputPath)) {
+        outputPath = path.join(
+          filePaths[0],
+          `${base.name}_${String(suffix).padStart(3, "0")}${base.ext}`,
+        );
+        suffix += 1;
+      }
+      await fs.promises.copyFile(file.path, outputPath, fs.constants.COPYFILE_EXCL);
+      savedPaths.push(outputPath);
+    }
+    return { canceled: false, paths: savedPaths };
+  });
+
   ipcMain.handle("app:getDataReaderConfig", (event) => {
     if (!trustedIpcEvent(event)) throw new Error("Untrusted configuration request.");
     if (!backend || !backend.getPort()) {

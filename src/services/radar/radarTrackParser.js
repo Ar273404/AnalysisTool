@@ -67,6 +67,45 @@ function normalizeRecord(row, trackId) {
   };
 }
 
+function declaredMetadata(source, rows = []) {
+  const keys = [
+    "azimuthReference",
+    "azimuthRange",
+    "azimuthConvention",
+    "elevationReference",
+    "elevationRange",
+    "headingReference",
+    "headingRange",
+    "coordinateSystem",
+  ];
+  const metadata = {};
+  keys.forEach((key) => {
+    const rootEntries = [
+      ...Object.entries(source?.metadata || {}),
+      ...Object.entries(source || {}),
+    ];
+    const rootValue = rootEntries.find(
+      ([field]) => normalizeKey(field) === normalizeKey(key),
+    )?.[1];
+    if (rootValue != null && String(rootValue).trim()) {
+      metadata[key] = String(rootValue).trim();
+      return;
+    }
+    const normalizedKey = normalizeKey(key);
+    const rowValues = rows
+      .map((row) => {
+        const foundKey = Object.keys(row).find(
+          (field) => normalizeKey(field) === normalizedKey,
+        );
+        return foundKey ? String(row[foundKey]).trim() : "";
+      })
+      .filter(Boolean);
+    if (rowValues.length && rowValues.every((value) => value === rowValues[0]))
+      metadata[key] = rowValues[0];
+  });
+  return metadata;
+}
+
 export async function parseRadarTrackFile(file) {
   const text = await file.text();
   try {
@@ -96,6 +135,7 @@ export async function parseRadarTrackFile(file) {
       tracks: normalizeRows(rows),
       units,
       rangeUnit: units.range || null,
+      metadata: declaredMetadata(parsed, rows),
     };
   } catch (jsonError) {
     const lines = text.split(/\r?\n/).filter(Boolean);
@@ -120,6 +160,7 @@ export async function parseRadarTrackFile(file) {
       tracks: normalizeRows(rows),
       units,
       rangeUnit: units.range || null,
+      metadata: declaredMetadata(null, rows),
     };
   }
 }
