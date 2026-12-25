@@ -1,5 +1,4 @@
-export const GPS_PLOT_DATASET_KEY = "analysis-tool.gps-extracted-dataset";
-export const RADAR_PLOT_DATASET_KEY = "analysis-tool.radar-extracted-dataset";
+import { getSessionDataset, setSessionDataset } from "../applicationSession";
 
 export const GPS_PLOT_DATASET_METADATA = {
   coordinateSystem: "WGS84",
@@ -20,6 +19,10 @@ export function createGpsPlotDataset(records) {
       recordNumber: index + 1,
       timestamp: record.timestamp,
       timestampIsAbsolute: record.timestampIsAbsolute !== false,
+      relativeMilliseconds: record.relativeMilliseconds,
+      time: record.time,
+      sourceFormat: record.sourceFormat,
+      rawData: record.rawData,
       elapsedTime: record.elapsedSeconds,
       latitude: record.latitude,
       longitude: record.longitude,
@@ -36,20 +39,19 @@ export function createGpsPlotDataset(records) {
 }
 
 export function saveGpsPlotDataset(dataset) {
-  if (typeof window === "undefined")
-    throw new Error("GPS plot transfer is unavailable outside the browser.");
-  window.sessionStorage.setItem(GPS_PLOT_DATASET_KEY, JSON.stringify(dataset));
+  setSessionDataset("gps", dataset);
 }
 
 export function readGpsPlotDataset() {
-  if (typeof window === "undefined")
-    throw new Error("GPS plot transfer is unavailable outside the browser.");
-  const stored = window.sessionStorage.getItem(GPS_PLOT_DATASET_KEY);
-  if (stored === null) return null;
-  const dataset = JSON.parse(stored);
+  const dataset = getSessionDataset("gps");
+  if (dataset === null) return null;
   if (!dataset || !Array.isArray(dataset.records))
     throw new Error("The stored GPS plot dataset is invalid.");
   return dataset;
+}
+
+export function clearGpsPlotDataset() {
+  setSessionDataset("gps", null);
 }
 
 export function saveRadarPlotDataset(
@@ -59,8 +61,6 @@ export function saveRadarPlotDataset(
   units = {},
   metadata = {},
 ) {
-  if (typeof window === "undefined")
-    throw new Error("Radar plot transfer is unavailable outside the browser.");
   const sourceUnits = units || {};
   const dataset = {
     metadata: {
@@ -93,25 +93,17 @@ export function saveRadarPlotDataset(
       })),
     })),
   };
-  window.sessionStorage.setItem(
-    RADAR_PLOT_DATASET_KEY,
-    JSON.stringify(dataset),
-  );
+  setSessionDataset("radar", dataset);
 }
 
 export function readRadarPlotDataset() {
-  if (typeof window === "undefined")
-    throw new Error("Radar plot transfer is unavailable outside the browser.");
-  const stored = window.sessionStorage.getItem(RADAR_PLOT_DATASET_KEY);
-  if (stored === null) return null;
-  const dataset = JSON.parse(stored);
+  const dataset = getSessionDataset("radar");
+  if (dataset === null) return null;
   if (!dataset || !Array.isArray(dataset.tracks))
     throw new Error("The stored Radar plot dataset is invalid.");
   return dataset;
 }
 
 export function clearRadarPlotDataset() {
-  if (typeof window === "undefined")
-    throw new Error("Radar plot transfer is unavailable outside the browser.");
-  window.sessionStorage.removeItem(RADAR_PLOT_DATASET_KEY);
+  setSessionDataset("radar", null);
 }

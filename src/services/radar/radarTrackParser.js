@@ -94,6 +94,7 @@ function declaredMetadata(source, rows = []) {
     const normalizedKey = normalizeKey(key);
     const rowValues = rows
       .map((row) => {
+        if (!row || typeof row !== "object" || Array.isArray(row)) return "";
         const foundKey = Object.keys(row).find(
           (field) => normalizeKey(field) === normalizedKey,
         );
@@ -108,13 +109,18 @@ function declaredMetadata(source, rows = []) {
 
 export async function parseRadarTrackFile(file) {
   const text = await file.text();
+  let parsed;
   try {
-    const parsed = JSON.parse(text);
+    parsed = JSON.parse(text);
+  } catch (error) {
+    if (/^\s*[{[]/.test(text)) throw new Error(`Radar JSON could not be parsed: ${error.message}`);
+  }
+  if (parsed !== undefined) {
     const rows = Array.isArray(parsed)
       ? parsed
-      : Array.isArray(parsed.records)
+      : Array.isArray(parsed?.records)
         ? parsed.records
-        : Array.isArray(parsed.tracks)
+        : Array.isArray(parsed?.tracks)
           ? parsed.tracks.flatMap((track) =>
               (track.records || []).map((record) => ({
                 ...record,
@@ -132,12 +138,12 @@ export async function parseRadarTrackFile(file) {
       declaredUnits.range = parsed.rangeUnit || parsed.metadata.rangeUnit;
     const units = normalizeUnits(declaredUnits, []);
     return {
-      tracks: normalizeRows(rows),
+      ...normalizeRows(rows),
       units,
       rangeUnit: units.range || null,
       metadata: declaredMetadata(parsed, rows),
     };
-  } catch (jsonError) {
+  } else {
     const lines = text.split(/\r?\n/).filter(Boolean);
     if (lines.length < 2)
       throw new Error("Unsupported radar format. Supply CSV or JSON records.");
@@ -157,7 +163,7 @@ export async function parseRadarTrackFile(file) {
         ),
       );
     return {
-      tracks: normalizeRows(rows),
+      ...normalizeRows(rows),
       units,
       rangeUnit: units.range || null,
       metadata: declaredMetadata(null, rows),
@@ -207,7 +213,13 @@ function normalizeUnits(declaredUnits, headers) {
 
 function normalizeRows(rows) {
   const groups = new Map();
+  let missingTrackIdCount = 0;
+  let invalidRecordCount = 0;
   rows.forEach((row) => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) {
+      invalidRecordCount++;
+      return;
+    }
     const normalizedRow = Object.fromEntries(
       Object.entries(row).map(([key, value]) => [normalizeKey(key), value]),
     );
@@ -219,13 +231,16 @@ function normalizeRows(rows) {
         normalizedRow.id ??
         "",
     ).trim();
-    if (!rawTrackId) return;
-    const groupKey = rawTrackId.toLowerCase();
-    const trackId = groups.get(groupKey)?.trackId || rawTrackId;
+    if (!rawTrackId) {
+      missingTrackIdCount++;
+      return;
+    }
+    const groupKey = rawTrackId;
+    const trackId = rawTrackId;
     if (!groups.has(groupKey)) groups.set(groupKey, { trackId, records: [] });
     groups.get(groupKey).records.push(normalizeRecord(row, trackId));
   });
-  return [...groups.values()];
+  return { tracks: [...groups.values()], missingTrackIdCount, invalidRecordCount };
 }
 
 function normalizeKey(key) {

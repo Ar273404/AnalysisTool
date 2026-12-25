@@ -10,6 +10,8 @@ import {
 import { GPS_PLOT_DATASET_METADATA } from "./gps/gpsPlotDatasetService";
 
 function timestampMilliseconds(record) {
+  if (record?.timestampIsAbsolute === false)
+    return Number.isFinite(record.relativeMilliseconds) ? record.relativeMilliseconds : null;
   const timestamp = record?.timestamp;
   if (typeof timestamp !== "string") return null;
   const match =
@@ -44,6 +46,50 @@ function timestampMilliseconds(record) {
   }
   const milliseconds = Date.parse(timestamp);
   return Number.isFinite(milliseconds) ? milliseconds : null;
+}
+
+function comparableGpsTimestamp(record) {
+  if (record?.timestampIsAbsolute === false) return null;
+  if (["CSV", "JSON", "GPX"].includes(record?.sourceFormat) &&
+      typeof record.time === "string" &&
+      !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(record.time.trim()))
+    return null;
+  return timestampMilliseconds(record);
+}
+
+export function assessTimeAlignment(gpsRecords, radarTracks) {
+  const bounds = (times) => times.reduce(
+    (range, time) => time === null ? range : {
+      start: Math.min(range.start, time),
+      end: Math.max(range.end, time),
+    },
+    { start: Infinity, end: -Infinity },
+  );
+  const gps = bounds(gpsRecords.map(comparableGpsTimestamp));
+  const radar = radarTracks.map((track) =>
+    bounds(track.records.map((record) =>
+      record?.timestampIsAbsolute === false ? null : timestampMilliseconds(record))),
+  ).filter((range) => Number.isFinite(range.start));
+  if (!Number.isFinite(gps.start) || !radar.length)
+    return { status: "unavailable" };
+  const overlaps = radar.filter((range) => range.start <= gps.end && gps.start <= range.end);
+  if (!overlaps.length) return { status: "no-overlap" };
+  const radarStart = radar.reduce((start, range) => Math.min(start, range.start), Infinity);
+  const radarEnd = radar.reduce((end, range) => Math.max(end, range.end), -Infinity);
+  return {
+    status: gps.start === radarStart && gps.end === radarEnd &&
+      overlaps.length === radar.length ? "overlap" : "partial",
+  };
+}
+
+function timeAlignmentWarning(alignment) {
+  if (alignment.status === "unavailable")
+    return "GPS/Radar time alignment is unavailable: a source lacks unambiguous dated timestamps with a time zone.";
+  if (alignment.status === "no-overlap")
+    return "GPS and Radar time ranges do not overlap; the sources are not temporally aligned.";
+  if (alignment.status === "partial")
+    return "GPS and Radar time ranges overlap only partially; range overlap does not establish clock synchronization or matched measurements.";
+  return "GPS and Radar time ranges overlap; range overlap does not establish clock synchronization or matched measurements.";
 }
 
 function normalizedConvention(value) {
@@ -84,12 +130,6 @@ function areAngularReferencesCompatible(field, gpsMetadata, radarMetadata) {
   if (!referenceField) return true;
   const gpsReference = normalizedConvention(gpsMetadata?.[referenceField]);
   const radarReference = normalizedConvention(radarMetadata?.[referenceField]);
-  // Azimuth only depends on the North reference and rotation direction;
-  // negative Radar values are wrapped for display, so ranges are not compared.
-  if (field === "azimuth")
-    return Boolean(
-      gpsReference && radarReference && gpsReference === radarReference,
-    );
   if (
     !gpsReference ||
     !radarReference ||
@@ -104,9 +144,7 @@ function areAngularReferencesCompatible(field, gpsMetadata, radarMetadata) {
     return Boolean(
       gpsRange &&
       radarRange &&
-      (field === "azimuth"
-        ? gpsRange !== "unknown" && radarRange !== "unknown"
-        : gpsRange === radarRange),
+      gpsRange !== "unknown" && gpsRange === radarRange,
     );
   return true;
 }
@@ -210,30 +248,6 @@ function getPlotDefinition(id) {
       yParameter: "GPS Altitude",
       timeBased: true,
       gpsValue: (record) => finiteValue(record.altitude),
-    },
-    timeVsEast: {
-      title: "Time vs East",
-      xLabel: "Elapsed Time (s)",
-      yLabel: "East (m)",
-      yParameter: "East",
-      timeBased: true,
-      gpsValue: (record) => finiteValue(record.east),
-    },
-    timeVsNorth: {
-      title: "Time vs North",
-      xLabel: "Elapsed Time (s)",
-      yLabel: "North (m)",
-      yParameter: "North",
-      timeBased: true,
-      gpsValue: (record) => finiteValue(record.north),
-    },
-    timeVsUp: {
-      title: "Time vs Up",
-      xLabel: "Elapsed Time (s)",
-      yLabel: "Up (m)",
-      yParameter: "Up",
-      timeBased: true,
-      gpsValue: (record) => finiteValue(record.up),
     },
     timeVsSnr: {
       title: "Time vs SNR",
@@ -344,43 +358,6 @@ function getPlotDefinition(id) {
         radarDisplayValue(record, "range", { range: unit }, hasGpsData),
       offsetX: "range",
     },
-    rangeVsRcs: {
-      title: "Range vs RCS",
-      xLabel: "Range (km)",
-      yLabel: "RCS (dBsm)",
-      xParameter: "Range",
-      xUnitField: "range",
-      yParameter: "RCS",
-      yUnitField: "rcs",
-      radarValue: (record, units, hasGpsData) =>
-        radarDisplayValue(record, "rcs", units, hasGpsData),
-      gpsValue: (record) => finiteValue(record.rcs),
-      gpsX: (record) => finiteValue(record.rangeKm),
-      radarX: (record, unit, hasGpsData) =>
-        radarDisplayValue(record, "range", { range: unit }, hasGpsData),
-      offsetX: "range",
-    },
-    pri: {
-      title: "PRI",
-      xLabel: "Elapsed Time (s)",
-      yLabel: "PRI (µs)",
-      yParameter: "PRI",
-      yUnitField: "pri",
-      timeBased: true,
-      gpsValue: (record) => finiteValue(record.pri),
-      radarValue: (record, units, hasGpsData) =>
-        radarDisplayValue(record, "pri", units, hasGpsData),
-    },
-    timeVsPrf: {
-      title: "Time vs PRF",
-      xLabel: "Elapsed Time (s)",
-      yLabel: "PRF (Hz)",
-      yParameter: "PRF",
-      yUnitField: "prf",
-      timeBased: true,
-      radarValue: (record, units, hasGpsData) =>
-        radarDisplayValue(record, "prf", units, hasGpsData),
-    },
   };
   return definitions[id] || null;
 }
@@ -397,6 +374,7 @@ function makeSeriesPoints(
   mode,
 ) {
   const points = [];
+  const diagnostics = { sourceRecords: 0, excludedRecords: 0, duplicateTimestamps: 0 };
   const hasGpsData = gpsRecords.length > 0;
   const includeRadarAngularValues =
     !hasGpsData ||
@@ -405,8 +383,8 @@ function makeSeriesPoints(
       metadata.gpsMetadata,
       metadata.radarMetadata,
     );
-  const append = (record, series, source, yValue, xValue) => {
-    if (yValue === null || xValue === null || !Number.isFinite(xValue)) return;
+  const append = (record, series, source, yValue, xValue, sourceRecordIndex, segment) => {
+    if (yValue === null || xValue === null || !Number.isFinite(xValue) || !Number.isFinite(yValue)) return false;
     const timeOffset =
       offset?.enabled && definition.timeBased
         ? finiteValue(offset.time) / 1000
@@ -423,12 +401,18 @@ function makeSeriesPoints(
       x: xValue + (timeOffset || 0) + (xOffset || 0),
       y: yValue + (yOffset || 0),
       timestamp: record.timestamp || null,
+      originalTimestamp: record.rawData?.timestamp ??
+        (source === "GPS" ? record.time : null) ?? record.timestamp ?? null,
       utcTimestamp: (() => {
+        if (record.timestampIsAbsolute === false) return null;
         const timestamp = timestampMilliseconds(record);
         return timestamp === null ? null : new Date(timestamp).toISOString();
       })(),
       source,
+      sourceFile: source === "GPS" ? metadata.gpsFileName || null : metadata.radarFileName || null,
+      sourceRecordIndex,
       series,
+      segment,
       trackId: record.trackId || null,
       elapsedTime: definition.timeBased ? xValue : null,
       latitude: record.latitude ?? null,
@@ -440,8 +424,6 @@ function makeSeriesPoints(
       range: record.range ?? null,
       rangeKm: record.rangeKm ?? null,
       azimuth: record.azimuth ?? null,
-      normalizedAzimuth:
-        definition.yUnitField === "azimuth" ? yValue : null,
       elevation: record.elevation ?? null,
       height: record.height ?? null,
       snr: record.snr ?? null,
@@ -460,55 +442,68 @@ function makeSeriesPoints(
             }
           : {},
     });
+    return true;
+  };
+
+  const addRecords = (records, series, source, getX, getY) => {
+    diagnostics.sourceRecords += records.length;
+    const ordered = records.map((record, index) => ({ record, index, time: timestampMilliseconds(record) }))
+      .sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.index - b.index);
+    const unknownOrder = ordered.some((item) => item.time === null);
+    const seenTimes = new Set();
+    let segment = 1;
+    let previousValue = null;
+    let gap = false;
+    for (const { record, index, time } of ordered) {
+      if (time !== null) {
+        if (seenTimes.has(time)) diagnostics.duplicateTimestamps++;
+        seenTimes.add(time);
+      }
+      const xValue = getX(record, time);
+      const yValue = getY(record);
+      if (yValue === null || xValue === null || !Number.isFinite(xValue) || !Number.isFinite(yValue)) {
+        diagnostics.excludedRecords++;
+        gap = true;
+        continue;
+      }
+      if (previousValue !== null && (gap || unknownOrder ||
+          (definition.angle && Math.abs(yValue - previousValue) > 180))) segment++;
+      append(record, series, source, yValue, xValue, index, segment);
+      previousValue = yValue;
+      gap = false;
+    }
   };
 
   if (definition.gpsValue) {
-    gpsRecords.forEach((record) => {
-      const time = timestampMilliseconds(record);
-      const xValue = definition.timeBased
+    addRecords(gpsRecords, "GPS", "GPS",
+      (record, time) => definition.timeBased
         ? time === null
           ? null
           : (time - timeOrigin) / 1000
-        : definition.gpsX?.(record) ?? null;
-      append(record, "GPS", "GPS", definition.gpsValue(record), xValue);
-    });
+        : definition.gpsX?.(record) ?? null,
+      (record) => definition.gpsValue(record));
   }
 
   if (definition.radarValue && includeRadarAngularValues) {
     radarTracks.forEach((track) => {
-      track.records.forEach((record) => {
-        const time = timestampMilliseconds(record);
-        const xValue = definition.timeBased
+      addRecords(track.records.map((record) => ({ ...record, trackId: track.trackId })), `Radar ${track.trackId}`, "Radar",
+        (record, time) => definition.timeBased
           ? time === null
             ? null
             : (time - timeOrigin) / 1000
-          : definition.radarX?.(record, radarRangeUnit, hasGpsData) ?? null;
-        const value = definition.radarValue(
+          : definition.radarX?.(record, radarRangeUnit, hasGpsData) ?? null,
+        (record) => definition.radarValue(
           record,
           radarUnits,
           hasGpsData,
           radarRangeUnit,
-        );
-        const plottedValue =
-          definition.yUnitField === "azimuth"
-            ? value === null
-              ? null
-              : toUnsignedAzimuth(value)
-            : value;
-        append(
-          record,
-          `Radar ${track.trackId}`,
-          "Radar",
-            plottedValue,
-          xValue,
-        );
-      });
+        ));
     });
   }
-  return points;
+  return { points, diagnostics };
 }
 
-function makeLineChartData(points, splitAngleWrap) {
+function makeLineChartData(points) {
   const pointsBySeries = new Map();
   points.forEach((point) => {
     const values = pointsBySeries.get(point.series) || [];
@@ -517,6 +512,8 @@ function makeLineChartData(points, splitAngleWrap) {
   });
   const chartRows = [];
   const seriesNames = [];
+  const seriesGroups = {};
+  const reservedNames = new Set(pointsBySeries.keys());
 
   pointsBySeries.forEach((seriesPoints, baseName) => {
     seriesPoints.sort(
@@ -524,17 +521,14 @@ function makeLineChartData(points, splitAngleWrap) {
         (timestampMilliseconds({ timestamp: first.timestamp }) ?? first.x) -
         (timestampMilliseconds({ timestamp: second.timestamp }) ?? second.x),
     );
-    let segment = 1;
-    let previousValue = null;
     seriesPoints.forEach((point) => {
-      if (
-        splitAngleWrap &&
-        previousValue !== null &&
-        Math.abs(point.y - previousValue) > 180
-      )
-        segment++;
-      const name = segment === 1 ? baseName : `${baseName} segment ${segment}`;
+      let name = point.segment === 1 ? baseName : `${baseName} segment ${point.segment}`;
+      if (point.segment !== 1) {
+        while (reservedNames.has(name) || (seriesGroups[name] && seriesGroups[name] !== baseName))
+          name += " (continued)";
+      }
       if (!seriesNames.includes(name)) seriesNames.push(name);
+      seriesGroups[name] = baseName;
       chartRows.push({
         x: point.x,
         timestamp: point.timestamp,
@@ -542,11 +536,11 @@ function makeLineChartData(points, splitAngleWrap) {
         [name]: point.y,
         details: { [name]: point },
       });
-      previousValue = point.y;
     });
   });
   return {
     series: seriesNames,
+    seriesGroups,
     data: chartRows.sort((first, second) => first.x - second.x),
   };
 }
@@ -706,8 +700,16 @@ export function buildSelectedPlots(
   mode = "RADAR_ONLY",
   metadata = {},
 ) {
+  const comparingSources = mode === "GPS_RADAR_COMBINED" && gpsRecords.length && radarTracks.some((track) => track.records.length);
+  const alignment = comparingSources ? assessTimeAlignment(gpsRecords, radarTracks) : null;
+  const relativeGps = comparingSources
+    ? gpsRecords.filter((record) => comparableGpsTimestamp(record) === null)
+    : [];
+  const timeAlignedGps = relativeGps.length
+    ? gpsRecords.filter((record) => comparableGpsTimestamp(record) !== null)
+    : gpsRecords;
   const allTimestamps = [
-    ...gpsRecords.map((record) => timestampMilliseconds(record)),
+    ...timeAlignedGps.map((record) => timestampMilliseconds(record)),
     ...radarTracks.flatMap((track) =>
       track.records.map((record) => timestampMilliseconds(record)),
     ),
@@ -718,14 +720,15 @@ export function buildSelectedPlots(
       )
     : 0;
   const plots = [];
-  const unavailable = [];
+  const unavailable = alignment ? [timeAlignmentWarning(alignment)] : [];
 
   selectedOptions.forEach(([id]) => {
     const definition = getPlotDefinition(id);
     if (!definition) return;
-    let points = makeSeriesPoints(
+    const applicableGps = definition.timeBased ? timeAlignedGps : gpsRecords;
+    const { points, diagnostics } = makeSeriesPoints(
       definition,
-      gpsRecords,
+      applicableGps,
       radarTracks,
       radarRangeUnit,
       timeOrigin,
@@ -734,6 +737,15 @@ export function buildSelectedPlots(
       metadata,
       mode,
     );
+    if (relativeGps.length && definition.timeBased && definition.gpsValue) {
+      unavailable.push(`${definition.title}: ${relativeGps.length} GPS record(s) have an invalid, undated, or ambiguous timestamp and cannot be aligned with Radar timestamps.`);
+    }
+    if (diagnostics.excludedRecords) {
+      unavailable.push(`${definition.title}: ${diagnostics.excludedRecords} of ${diagnostics.sourceRecords} source record(s) were excluded because required coordinates or timestamps are missing or invalid.`);
+    }
+    if (diagnostics.duplicateTimestamps) {
+      unavailable.push(`${definition.title}: ${diagnostics.duplicateTimestamps} duplicate timestamp(s) were retained.`);
+    }
     if (
       mode === "GPS_RADAR_COMBINED" &&
       gpsRecords.length &&
@@ -773,7 +785,7 @@ export function buildSelectedPlots(
         : definition.yLabel;
     const sourceNames = [...new Set(points.map((point) => point.source))];
     const lineData = definition.timeBased
-      ? makeLineChartData(points, definition.angle)
+      ? makeLineChartData(points)
       : { series: [...new Set(points.map((point) => point.series))], data: [] };
     plots.push({
       id,
@@ -786,6 +798,8 @@ export function buildSelectedPlots(
       points,
       chartData: lineData.data,
       series: lineData.series,
+      seriesGroups: lineData.seriesGroups || {},
+      diagnostics: { ...diagnostics, plottedPoints: points.length },
       tracks: [
         ...new Set(
           points
@@ -795,10 +809,11 @@ export function buildSelectedPlots(
       ],
     });
   });
-  return { plots, unavailable };
+  return { plots, unavailable, alignment };
 }
 
 export function calculateTrajectoryDistance(records) {
+  if (records.length < 2) return null;
   let distance = 0;
   for (let index = 1; index < records.length; index++) {
     const first = records[index - 1];
@@ -814,7 +829,7 @@ export function calculateTrajectoryDistance(records) {
         (value) => value === null,
       )
     )
-      continue;
+      return null;
     const firstPosition = geodeticToECEF(
       latitudeOne,
       longitudeOne,
@@ -836,13 +851,14 @@ export function calculateTrajectoryDistance(records) {
 
 export function buildGpsTrajectoryPlot(records) {
   if (!records.length) throw new Error("No extracted GPS records are available.");
-  const orderedRecords = [...records].sort(
-    (first, second) =>
-      timestampMilliseconds(first) - timestampMilliseconds(second),
-  );
-  if (orderedRecords.some((record) => timestampMilliseconds(record) === null))
+  if (records.some((record) => timestampMilliseconds(record) === null))
     throw new Error("GPS trajectory requires valid timestamps for every record.");
-  const altitudes = orderedRecords.map((record) =>
+  if (records.some((record) => record.timestampIsAbsolute === false) &&
+      records.some((record) => record.timestampIsAbsolute !== false))
+    throw new Error("GPS trajectory cannot combine dated and time-only records.");
+  const orderedRecords = records.map((record, index) => ({ record, index }))
+    .sort((first, second) => timestampMilliseconds(first.record) - timestampMilliseconds(second.record) || first.index - second.index);
+  const altitudes = orderedRecords.map(({ record }) =>
     finiteValue(record.altitude),
   ).filter((altitude) => altitude !== null);
   const minimumAltitude = altitudes.reduce(
@@ -853,19 +869,20 @@ export function buildGpsTrajectoryPlot(records) {
     (maximum, altitude) => Math.max(maximum, altitude),
     -Infinity,
   );
-  const points = orderedRecords.map((record) => ({
+  const points = orderedRecords.map(({ record, index }) => ({
     x: finiteValue(record.longitude),
     y: finiteValue(record.latitude),
     timestamp: record.timestamp,
-    utcTimestamp: record.utcTimestamp ?? record.timestamp ?? null,
+    utcTimestamp: record.timestampIsAbsolute === false ? null : record.utcTimestamp ?? record.timestamp ?? null,
     source: "GPS",
+    sourceRecordIndex: index,
+    originalTimestamp: record.time ?? record.timestamp,
     series: "GPS",
     trackId: null,
     elapsedTime: record.elapsedSeconds ?? record.elapsedTime ?? null,
     latitude: record.latitude,
     longitude: record.longitude,
     altitude: record.altitude,
-    elapsedTime: record.elapsedSeconds ?? record.elapsedTime ?? null,
     east: record.east,
     north: record.north,
     up: record.up,
@@ -874,8 +891,10 @@ export function buildGpsTrajectoryPlot(records) {
     elevation: record.elevation,
     rawData: record.rawData ?? record,
   }));
-  if (points.some((point) => point.x === null || point.y === null))
+  if (points.some((point) => point.x === null || point.y === null ||
+      Math.abs(point.x) > 180 || Math.abs(point.y) > 90))
     throw new Error("GPS trajectory contains invalid coordinates.");
+  const sortedRecords = orderedRecords.map(({ record }) => record);
   return {
     id: "gpsTrajectory",
     title: "GPS Trajectory",
@@ -893,18 +912,18 @@ export function buildGpsTrajectoryPlot(records) {
     tracks: [],
     statistics: {
       recordCount: orderedRecords.length,
-      trajectoryDistanceMeters: calculateTrajectoryDistance(orderedRecords),
+      trajectoryDistanceMeters: calculateTrajectoryDistance(sortedRecords),
       minimumAltitude: altitudes.length ? minimumAltitude : null,
       maximumAltitude: altitudes.length ? maximumAltitude : null,
       startPosition: {
-        latitude: orderedRecords[0].latitude,
-        longitude: orderedRecords[0].longitude,
-        timestamp: orderedRecords[0].timestamp,
+        latitude: sortedRecords[0].latitude,
+        longitude: sortedRecords[0].longitude,
+        timestamp: sortedRecords[0].timestamp,
       },
       endPosition: {
-        latitude: orderedRecords[orderedRecords.length - 1].latitude,
-        longitude: orderedRecords[orderedRecords.length - 1].longitude,
-        timestamp: orderedRecords[orderedRecords.length - 1].timestamp,
+        latitude: sortedRecords[sortedRecords.length - 1].latitude,
+        longitude: sortedRecords[sortedRecords.length - 1].longitude,
+        timestamp: sortedRecords[sortedRecords.length - 1].timestamp,
       },
     },
   };
@@ -935,6 +954,8 @@ export function buildGpsRadarOverlay(
     })),
   );
   const warnings = [];
+  if (!includeRange && gpsRecords.length && radarTracks.some((track) => track.records.length))
+    warnings.push(timeAlignmentWarning(assessTimeAlignment(gpsRecords, radarTracks)));
   const geographicRadar = [];
   if (includeGeographic) {
     const rangeUnit = radarRangeUnit || radarUnits.range;
@@ -1066,7 +1087,7 @@ export function buildGpsRadarOverlay(
       x: longitude,
       y: latitude,
       timestamp: record.timestamp,
-      utcTimestamp: time === null ? null : new Date(time).toISOString(),
+      utcTimestamp: time === null || record.timestampIsAbsolute === false ? null : new Date(time).toISOString(),
       source: "GPS",
       series: "GPS",
       trackId: null,
@@ -1133,7 +1154,7 @@ export function buildGpsRadarOverlay(
   const includedRadarTrackIds = [
     ...new Set(radarGeographicPoints.map((point) => point.trackId)),
   ];
-  const rangePlot = includeRange
+  const rangeResult = includeRange
     ? buildSelectedPlots(
         [["timeVsRange"]],
         gpsRecords,
@@ -1146,8 +1167,10 @@ export function buildGpsRadarOverlay(
           gpsMetadata,
           radarMetadata,
         },
-      ).plots[0]
+      )
     : null;
+  const rangePlot = rangeResult?.plots[0];
+  if (rangeResult) warnings.push(...rangeResult.unavailable);
 
   const plots = [
     ...(includeGeographic && points.length

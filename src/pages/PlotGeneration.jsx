@@ -14,7 +14,6 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  Tooltip,
   Legend,
   Brush,
   AreaChart,
@@ -26,6 +25,7 @@ import {
   readGpsPlotDataset,
   readRadarPlotDataset,
 } from "../services/gps/gpsPlotDatasetService";
+import { subscribeSessionDatasets } from "../services/applicationSession";
 import {
   convertRadarValue,
   getRadarAxisLabel,
@@ -33,14 +33,16 @@ import {
   getRadarUnitWarning,
 } from "../services/radarUnitRegistry";
 import { calculateYAxisLayout } from "../services/chartAxisLayout";
+import { preparePlotGenerationData } from "../services/plotGenerationData";
+import { plotSeriesColor } from "../services/plotStyles";
+import ChartHoverIndicators, { getChartHoverGeometry } from "../components/ChartHoverIndicators";
 
 const plotTypes = ["Scatter", "Line", "Bar", "Area"];
 const inputClass =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-400";
 
 function GraphTooltip({
-  active,
-  payload,
+  point,
   coordinate,
   viewBox,
   xLabel,
@@ -48,9 +50,8 @@ function GraphTooltip({
   formatX,
   formatY,
 }) {
-  if (!active || !payload?.length) return null;
-  const item = payload[0];
-  const point = item.payload || {};
+  if (!point) return null;
+  const color = plotSeriesColor(point.series);
   const chartWidth = viewBox?.width ?? 0;
   const placeLeft =
     coordinate?.x != null && chartWidth
@@ -63,32 +64,24 @@ function GraphTooltip({
 
   return (
     <div
-      className="graph-tooltip rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-700"
+      role="tooltip"
+      className="graph-tooltip rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-relaxed text-slate-700"
       style={{
         width: "max-content",
         maxWidth: 260,
-        borderColor: `${item.color || "#334155"}55`,
-        boxShadow: "0 10px 28px rgba(15,23,42,.16)",
+        boxShadow: "0 8px 24px rgba(15,23,42,.14)",
         marginLeft: placeLeft ? -14 : 14,
         transform: `${placeLeft ? "translateX(-100%)" : "translateX(0)"} ${verticalOffset}`,
       }}>
       <p className="flex items-center gap-2 font-semibold text-slate-900">
-        <span
-          className="inline-block h-2.5 w-2.5 rounded-full"
-          style={{ backgroundColor: item.color || "#334155" }}
-        />
-        {item.name || yLabel}
+        <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+        Track ID: {point.trackId || "Unavailable"}
       </p>
-      {point.trackId && (
-        <p className="mt-1.5 text-slate-600">Track ID: {point.trackId}</p>
-      )}
-      {point.timestamp && (
-        <p className="mt-0.5 text-slate-600">Timestamp: {point.timestamp}</p>
-      )}
-      <p className="mt-1 text-slate-600">
+      <p className="mt-1 text-slate-600">Timestamp: {point.timestamp || "Unavailable"}</p>
+      <p className="mt-1.5 text-slate-600">
         {xLabel}: {formatX(point.rawX ?? point.x)}
       </p>
-      <p className="text-slate-600">
+      <p className="mt-0.5 text-slate-600">
         {yLabel}: {formatY(point.rawY ?? point.y)}
       </p>
     </div>
@@ -298,8 +291,8 @@ function getColumnKind(rows, column) {
     .map((row) => row[column])
     .filter((value) => value != null && String(value).trim() !== "");
   if (!values.length) return "empty";
-  if (values.every((value) => Number.isFinite(Number(value)))) return "number";
-  if (values.every((value) => Number.isFinite(Date.parse(value)))) return "date";
+  if (values.some((value) => Number.isFinite(Number(value)))) return "number";
+  if (values.some((value) => Number.isFinite(Date.parse(value)))) return "date";
   return "category";
 }
 
@@ -400,7 +393,9 @@ function PlotGeneration() {
   const [generated, setGenerated] = useState(false);
   const [error, setError] = useState("");
   const [isSavingPdf, setIsSavingPdf] = useState(false);
-  const [seriesVisible, setSeriesVisible] = useState(true);
+  const [hiddenSeries, setHiddenSeries] = useState({});
+  const [selectedPoint, setSelectedPoint] = useState(null);
+  const [hoveredPoint, setHoveredPoint] = useState(null);
   const chartRef = useRef(null);
 
   const loadExtractedGps = (savedDataset) => {
@@ -410,6 +405,7 @@ function PlotGeneration() {
       const parsed = gpsDatasetRows(source);
       setDataset({
         ...parsed,
+        source: "gps",
         fileName: `Extracted GPS data (${parsed.rows.length} records)`,
       });
       setGpsDatasetAvailable(true);
@@ -454,6 +450,7 @@ function PlotGeneration() {
             ) || initialY;
       setDataset({
         ...parsed,
+        source: "radar",
         fileName: `Extracted Radar data (${parsed.rows.length} records)`,
       });
       setXField(initialX);
@@ -487,6 +484,11 @@ function PlotGeneration() {
     }
   }, []);
 
+  useEffect(() => subscribeSessionDatasets(() => {
+    setGpsDatasetAvailable(Boolean(readGpsPlotDataset()?.records?.length));
+    setRadarDatasetAvailable(Boolean(readRadarPlotDataset()?.tracks?.length));
+  }), []);
+
   const columnKinds = useMemo(
     () =>
       Object.fromEntries(
@@ -501,42 +503,11 @@ function PlotGeneration() {
     (column) => columnKinds[column] === "number",
   );
   const xKind = columnKinds[xField];
-  const chartData = useMemo(() => {
-    if (!xField || !yField) return [];
-    const data = dataset.rows.flatMap((row) => {
-      const rawX = row[xField];
-      const rawY = row[yField];
-      if (
-        rawX == null ||
-        String(rawX).trim() === "" ||
-        rawY == null ||
-        String(rawY).trim() === "" ||
-        !Number.isFinite(Number(rawY))
-      )
-        return [];
-      const x =
-        xKind === "number"
-          ? Number(rawX)
-          : xKind === "date"
-            ? Date.parse(rawX)
-            : String(rawX);
-      if (typeof x === "number" && !Number.isFinite(x)) return [];
-      return [
-        {
-          x,
-          y: Number(rawY),
-          rawX,
-          rawY,
-          timestamp: row.Timestamp || null,
-          trackId: row["Track ID"] || null,
-          sourceRow: row,
-        },
-      ];
-    });
-    if (xKind === "number" || xKind === "date")
-      data.sort((first, second) => first.x - second.x);
-    return data;
-  }, [dataset, xField, xKind, yField]);
+  const prepared = useMemo(() => !xField || !yField
+    ? { data: [], groups: {}, excluded: 0, tracked: false }
+    : preparePlotGenerationData(dataset.rows, xField, yField, xKind, dataset.source),
+  [dataset, xField, xKind, yField]);
+  const chartData = prepared.data;
 
   const handleFile = async (event) => {
     const file = event.target.files?.[0];
@@ -605,12 +576,19 @@ function PlotGeneration() {
       setError("Scatter plots require a numeric X-axis column.");
       return;
     }
+    if (prepared.tracked && ["Line", "Area"].includes(plotType) &&
+        !(xKind === "date" || /^time\s*\(sec\)$/i.test(xField))) {
+      setError("Connected Radar plots require a timestamp or elapsed-time X axis. Use Scatter for other parameter pairs.");
+      return;
+    }
     if (!chartData.length) {
       setError("No rows contain valid values for the selected axes.");
       return;
     }
     setError("");
-    setSeriesVisible(true);
+    setHiddenSeries({});
+    setSelectedPoint(null);
+    setHoveredPoint(null);
     setGenerated(true);
   };
 
@@ -620,7 +598,9 @@ function PlotGeneration() {
     setYField("");
     setGenerated(false);
     setError("");
-    setSeriesVisible(true);
+    setHiddenSeries({});
+    setSelectedPoint(null);
+    setHoveredPoint(null);
   };
 
   const savePlotPng = async () => {
@@ -815,7 +795,29 @@ function PlotGeneration() {
         ? formatNumber(value)
         : value;
 
+  const hoverPlotPoint = (event, point, barValue) => {
+    const chart = chartRef.current;
+    if (!chart || !point) return;
+    setHoveredPoint({
+      point,
+      ...getChartHoverGeometry(chart, event.currentTarget, barValue),
+    });
+  };
+
   const renderChart = () => {
+    const groups = Object.entries(prepared.groups);
+    const series = [...new Set(groups.map(([, name]) => name))];
+    const legend = series.map((name) => ({
+      value: name, type: "line", color: plotSeriesColor(name), inactive: Boolean(hiddenSeries[name]),
+    }));
+    const marker = (key, name, radius = 2) => (props) =>
+      props.payload?.seriesKey === key && Number.isFinite(props.cx) && Number.isFinite(props.cy)
+        ? <circle key={`${key}-${props.payload.sourceRecordIndex}`} cx={props.cx} cy={props.cy}
+            r={selectedPoint?.sourceRecordIndex === props.payload.sourceRecordIndex ? 4 : radius}
+            fill={plotSeriesColor(name)} onClick={() => setSelectedPoint(props.payload)}
+            onMouseEnter={(event) => hoverPlotPoint(event, props.payload)}
+            onMouseLeave={() => setHoveredPoint(null)} />
+        : null;
     const minY = chartData.reduce(
       (minimum, point) => Math.min(minimum, point.y),
       Infinity,
@@ -835,18 +837,9 @@ function PlotGeneration() {
     const common = (
       <>
         <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-        <Tooltip
-          shared={false}
-          content={
-            <GraphTooltip
-              xLabel={xLabel || xField}
-              yLabel={yLabel || yField}
-              formatX={axisValue}
-              formatY={formatNumber}
-            />
-          }
-        />
-        <Legend onClick={() => setSeriesVisible((visible) => !visible)} />
+        <Legend payload={legend} onClick={(entry) => setHiddenSeries((current) => ({
+          ...current, [entry.value]: !current[entry.value],
+        }))} />
         <Brush dataKey="x" height={20} />
       </>
     );
@@ -905,12 +898,11 @@ function PlotGeneration() {
               {common}
               {xAxis}
               {yAxis}
-              <Bar
-                dataKey="y"
-                name={yLabel || yField}
-                fill="#3b82f6"
-                hide={!seriesVisible}
-              />
+              {groups.map(([key, name]) => <Bar key={key} dataKey={key} name={name}
+                fill={plotSeriesColor(name)} hide={Boolean(hiddenSeries[name])}
+                onMouseEnter={(entry, index, event) => hoverPlotPoint(event, entry?.payload, entry?.payload?.y)}
+                onMouseLeave={() => setHoveredPoint(null)}
+                onClick={(entry) => setSelectedPoint(entry?.payload || null)} />)}
             </BarChart>
           </ResponsiveContainer>
         );
@@ -921,17 +913,10 @@ function PlotGeneration() {
               {common}
               {xAxis}
               {yAxis}
-              <Area
-                type="linear"
-                dataKey="y"
-                name={yLabel || yField}
-                stroke="#7c3aed"
-                fill="#c4b5fd"
-                fillOpacity={0.35}
-                dot={false}
-                activeDot={{ r: 4 }}
-                hide={!seriesVisible}
-              />
+              {groups.map(([key, name]) => <Area key={key} type="linear" dataKey={key} name={name}
+                stroke={plotSeriesColor(name)} fill={plotSeriesColor(name)} fillOpacity={0.2}
+                dot={marker(key, name)} activeDot={false} connectNulls
+                hide={Boolean(hiddenSeries[name])} />)}
             </AreaChart>
           </ResponsiveContainer>
         );
@@ -942,16 +927,10 @@ function PlotGeneration() {
               {common}
               {xAxis}
               {yAxis}
-              <Line
-                type="linear"
-                dataKey="y"
-                name={yLabel || yField}
-                stroke="#2563eb"
-                strokeWidth={2}
-                dot={{ r: 2 }}
-                activeDot={{ r: 5 }}
-                hide={!seriesVisible}
-              />
+              {groups.map(([key, name]) => <Line key={key} type="linear" dataKey={key} name={name}
+                stroke={plotSeriesColor(name)} strokeWidth={1.5} connectNulls
+                dot={marker(key, name)} activeDot={false}
+                hide={Boolean(hiddenSeries[name])} />)}
             </LineChart>
           </ResponsiveContainer>
         );
@@ -962,13 +941,15 @@ function PlotGeneration() {
               {common}
               {xAxis}
               {yAxis}
-              <Scatter
-                data={chartData}
-                dataKey="y"
-                name={yLabel || yField}
-                fill="#059669"
-                hide={!seriesVisible}
-              />
+              {series.map((name) => <Scatter key={name}
+                data={chartData.filter((point) => point.series === name)}
+                dataKey="y" name={name} fill={plotSeriesColor(name)} hide={Boolean(hiddenSeries[name])}
+                shape={(props) => <circle cx={props.cx} cy={props.cy}
+                  r={selectedPoint?.sourceRecordIndex === props.payload?.sourceRecordIndex ? 4 : 2}
+                  fill={plotSeriesColor(name)}
+                  onMouseEnter={(event) => hoverPlotPoint(event, props.payload)}
+                  onMouseLeave={() => setHoveredPoint(null)}
+                  onClick={() => setSelectedPoint(props.payload)} />} />)}
             </ScatterChart>
           </ResponsiveContainer>
         );
@@ -1208,6 +1189,16 @@ function PlotGeneration() {
                   {xLabel || xField || "X axis"} vs {yLabel || yField || "Y axis"}
                   {generated && ` · ${chartData.length} plotted points`}
                 </p>
+                {generated && prepared.excluded > 0 && (
+                  <p role="status" className="mt-1 text-xs text-amber-700">
+                    {prepared.excluded} record(s) were excluded because the selected fields or track ID are missing or invalid.
+                  </p>
+                )}
+                {generated && prepared.outOfOrderSeries?.length > 0 && (
+                  <p role="status" className="mt-1 text-xs text-amber-700">
+                    Out-of-order timestamps in {prepared.outOfOrderSeries.join(", ")} are shown as separate points to avoid misleading connections.
+                  </p>
+                )}
               </div>
               <div className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-slate-500">
                 {plotType} Plot
@@ -1215,7 +1206,8 @@ function PlotGeneration() {
             </div>
             <div
               ref={chartRef}
-              className="flex h-[480px] w-full items-center justify-center rounded-2xl border border-slate-200 bg-white p-4">
+              onMouseLeave={() => setHoveredPoint(null)}
+              className="relative flex h-[480px] w-full items-center justify-center rounded-2xl border border-slate-200 bg-white p-4">
               {generated ? (
                 renderChart()
               ) : (
@@ -1224,7 +1216,28 @@ function PlotGeneration() {
                   generate a plot from your measurements.
                 </p>
               )}
+              {generated && hoveredPoint && (
+                <ChartHoverIndicators coordinate={hoveredPoint.coordinate} axes={hoveredPoint.axes}
+                  color={plotSeriesColor(hoveredPoint.point.series)} />
+              )}
+              {generated && hoveredPoint && (
+                <div className="pointer-events-none absolute z-10"
+                  style={{ left: hoveredPoint.coordinate.x, top: hoveredPoint.coordinate.y }}>
+                  <GraphTooltip point={hoveredPoint.point} coordinate={hoveredPoint.coordinate}
+                    viewBox={hoveredPoint.viewBox} xLabel={xLabel || xField}
+                    yLabel={yLabel || yField} formatX={axisValue} formatY={formatNumber} />
+                </div>
+              )}
             </div>
+            {generated && selectedPoint && (
+              <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                <p className="font-semibold" style={{ color: plotSeriesColor(selectedPoint.series) }}>
+                  Selected {selectedPoint.series} · {selectedPoint.timestamp || "timestamp unavailable"}
+                </p>
+                <p>{xLabel || xField}: {String(selectedPoint.rawX)} · {yLabel || yField}: {String(selectedPoint.rawY)}</p>
+                <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap">{JSON.stringify(selectedPoint.sourceRow, null, 2)}</pre>
+              </div>
+            )}
           </div>
         </div>
       </section>

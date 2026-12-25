@@ -5,6 +5,22 @@ import { getUnknownUnitWarnings } from "../plotDataValidationService";
 const fileWithText = (text) => ({ text: async () => text });
 
 describe("Radar track parser unit metadata", () => {
+  it("reports missing IDs and retains case-distinct tracks", async () => {
+    const parsed = await parseRadarTrackFile(fileWithText(JSON.stringify([
+      { trackId: "A", range: 1 },
+      { trackId: "a", range: 2 },
+      { range: 3 },
+      null,
+    ])));
+    expect(parsed.tracks.map((track) => track.trackId)).toEqual(["A", "a"]);
+    expect(parsed.missingTrackIdCount).toBe(1);
+    expect(parsed.invalidRecordCount).toBe(1);
+  });
+
+  it("reports malformed JSON rather than treating it as CSV", async () => {
+    await expect(parseRadarTrackFile(fileWithText('{"records":['))).rejects.toThrow("Radar JSON could not be parsed");
+  });
+
   it("retains raw records and record numbers with declared JSON units", async () => {
     const parsed = await parseRadarTrackFile(
       fileWithText(
@@ -122,7 +138,6 @@ describe("Radar track parser unit metadata", () => {
           ["timeVsRcs"],
           ["timeVsSpeed"],
           ["timeVsHeading"],
-          ["pri"],
         ],
         parsed.units,
         parsed.rangeUnit,

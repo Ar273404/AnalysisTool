@@ -11,4 +11,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getDataReaderConfig: () => ipcRenderer.invoke("app:getDataReaderConfig"),
   readBundledSample: (name) =>
     ipcRenderer.invoke("app:readBundledSample", name),
+  openReport: (reportId) => ipcRenderer.invoke("reports:open", reportId),
+  openReportFolder: (reportId) =>
+    ipcRenderer.invoke("reports:openFolder", reportId),
+  openReportWorkspace: () => ipcRenderer.invoke("reports:openWorkspace"),
 });

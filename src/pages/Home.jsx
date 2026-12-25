@@ -144,9 +144,9 @@ function Home() {
             </div>
             <button
               type="button"
-              onClick={() => navigate("/analysis")}
+              onClick={() => navigate("/description")}
               className="mt-8 inline-flex w-fit items-center gap-2 rounded-lg bg-cyan-400 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-cyan-300">
-              Explore Radar Analysis
+              Report Analysis Tool Description
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>

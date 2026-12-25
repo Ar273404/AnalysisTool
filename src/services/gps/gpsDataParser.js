@@ -12,39 +12,43 @@ function normalizeChronology(records) {
   let previousTimeSeconds = null;
   const normalized = records.map((record) => {
     const match = /^(\d{2}):(\d{2}):(\d{2})(\.\d+)?$/.exec(record.timestamp || "");
-    let timestamp = record.timestamp;
-    let timestampIsAbsolute = record.timestampIsAbsolute !== false;
+    const timestamp = record.timestamp;
     if (match) {
-      timestampIsAbsolute = false;
       const [, hoursText, minutesText, secondsText, fraction = ""] = match;
       const secondsOfDay =
-        Number(hoursText) * 3600 + Number(minutesText) * 60 + Number(secondsText);
+        Number(hoursText) * 3600 + Number(minutesText) * 60 + Number(secondsText) + Number(`0${fraction}`);
       if (
         previousTimeSeconds !== null &&
         previousTimeSeconds - secondsOfDay > 12 * 3600
       )
         rolloverDays++;
       previousTimeSeconds = secondsOfDay;
-      const date = new Date(Date.UTC(1970, 0, 1 + rolloverDays));
-      timestamp = `${date.toISOString().slice(0, 10)}T${hoursText}:${minutesText}:${secondsText}${fraction}Z`;
+      return {
+        ...record,
+        timestamp,
+        timestampIsAbsolute: false,
+        relativeMilliseconds: (rolloverDays * 86400 + secondsOfDay) * 1000,
+      };
     }
     const milliseconds = Date.parse(timestamp);
     return Number.isFinite(milliseconds)
       ? {
           ...record,
           timestamp: new Date(milliseconds).toISOString(),
-          timestampIsAbsolute,
+          timestampIsAbsolute: record.timestampIsAbsolute !== false,
         }
       : null;
   });
-  return normalized.filter(Boolean).sort(
-    (first, second) => Date.parse(first.timestamp) - Date.parse(second.timestamp),
-  );
+  const valid = normalized.filter(Boolean);
+  if (valid.some((record) => record.timestampIsAbsolute === false) &&
+      valid.some((record) => record.timestampIsAbsolute !== false)) {
+    throw new Error("GPS records mix time-only and dated timestamps; their chronological relationship cannot be established.");
+  }
+  return valid.sort((first, second) => getGpsTimestampMilliseconds(first) - getGpsTimestampMilliseconds(second));
 }
 
 function removeDuplicates(records) {
   const seen = new Set();
-  const unique = [];
   let duplicates = 0;
   for (const record of records) {
     const key = [
@@ -55,12 +59,10 @@ function removeDuplicates(records) {
     ].join("|");
     if (seen.has(key)) {
       duplicates++;
-      continue;
     }
     seen.add(key);
-    unique.push(record);
   }
-  return { records: unique, duplicates };
+  return { records, duplicates };
 }
 
 export function parseGpsContent(fileName, content) {
@@ -87,7 +89,7 @@ export function parseGpsContent(fileName, content) {
 
   const chronological = normalizeChronology(parsed.records);
   const { records, duplicates } = removeDuplicates(chronological);
-  const invalidCount = parsed.invalidCount + duplicates;
+  const invalidCount = parsed.invalidCount + parsed.records.length - chronological.length;
   if (!parsed.totalCount && !records.length)
     throw new Error(`The ${format} file contains no GPS records.`);
   return {
@@ -95,9 +97,16 @@ export function parseGpsContent(fileName, content) {
     records,
     totalCount: parsed.totalCount,
     invalidCount,
+    duplicateCount: duplicates,
   };
 }
 
 export function getElapsedSeconds(record, datasetStart) {
-  return (Date.parse(record.timestamp) - datasetStart) / 1000;
+  return (getGpsTimestampMilliseconds(record) - datasetStart) / 1000;
+}
+
+export function getGpsTimestampMilliseconds(record) {
+  return record.timestampIsAbsolute === false
+    ? record.relativeMilliseconds
+    : Date.parse(record.timestamp);
 }

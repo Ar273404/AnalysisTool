@@ -3,11 +3,14 @@ const {
   BrowserWindow,
   ipcMain,
   dialog,
+  shell,
 } = require("electron");
 const fs = require("fs");
 const path = require("path");
+const { randomUUID } = require("crypto");
 
 const processStartedAt = Date.now();
+const applicationOwnerId = randomUUID();
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 let mainWindow = null;
 let splashWindow = null;
@@ -352,7 +355,7 @@ if (!hasSingleInstanceLock) {
     if (!backend || !backend.getPort()) {
       throw new Error("Data Reader backend is not ready.");
     }
-    return { apiUrl: `http://127.0.0.1:${backend.getPort()}` };
+    return { apiUrl: `http://127.0.0.1:${backend.getPort()}`, applicationOwnerId };
   });
 
   ipcMain.handle("app:readBundledSample", async (event, name) => {
@@ -364,5 +367,41 @@ if (!hasSingleInstanceLock) {
       ? path.join(app.getAppPath(), "dist")
       : path.join(app.getAppPath(), "public");
     return fs.promises.readFile(path.join(assetDirectory, name), "utf8");
+  });
+
+  ipcMain.handle("reports:open", async (event, reportId) => {
+    if (!trustedIpcEvent(event)) throw new Error("Untrusted report request.");
+    if (!backend || !backend.getReportWorkspace()) {
+      throw new Error("Report workspace is not ready.");
+    }
+    const report = await backend.getReportWorkspace().resolveReport(reportId);
+    if (!report || report.metadata.status !== "completed") {
+      throw new Error("Completed report was not found.");
+    }
+    const error = await shell.openPath(report.outputPath);
+    if (error) throw new Error(`Could not open report: ${error}`);
+    return { opened: true };
+  });
+
+  ipcMain.handle("reports:openFolder", async (event, reportId) => {
+    if (!trustedIpcEvent(event)) throw new Error("Untrusted report request.");
+    if (!backend || !backend.getReportWorkspace()) {
+      throw new Error("Report workspace is not ready.");
+    }
+    const report = await backend.getReportWorkspace().resolveReport(reportId);
+    if (!report) throw new Error("Report was not found.");
+    const error = await shell.openPath(report.directory);
+    if (error) throw new Error(`Could not open report folder: ${error}`);
+    return { opened: true };
+  });
+
+  ipcMain.handle("reports:openWorkspace", async (event) => {
+    if (!trustedIpcEvent(event)) throw new Error("Untrusted report request.");
+    if (!backend || !backend.getReportWorkspace()) {
+      throw new Error("Report workspace is not ready.");
+    }
+    const error = await shell.openPath(backend.getReportWorkspace().rootDirectory);
+    if (error) throw new Error(`Could not open report workspace: ${error}`);
+    return { opened: true };
   });
 }

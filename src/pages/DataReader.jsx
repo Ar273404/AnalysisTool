@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { getApplicationSessionId, notifyWorkspaceChanged } from "../services/applicationSession";
 import {
   ArrowDown,
   Check,
@@ -277,7 +278,7 @@ function DataReader() {
     try {
       const response = await fetch(`${apiUrl}/api/data-reader/start`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Application-Session": getApplicationSessionId() },
         body: JSON.stringify({ streams: selectedIds, format: "bin" }),
       });
       const result = await response.json();
@@ -318,11 +319,13 @@ function DataReader() {
     try {
       const response = await fetch(`${apiUrl}/api/data-reader/stop`, {
         method: "POST",
+        headers: { "X-Application-Session": getApplicationSessionId() },
       });
       const result = await response.json();
       if (!response.ok)
         throw new Error(result.error || "Unable to stop reader.");
       const stopped = Object.entries(result.streams || {});
+      notifyWorkspaceChanged();
       setCompletedChannels((current) => [
         ...new Set([
           ...current,
@@ -395,7 +398,7 @@ function DataReader() {
   const postJson = async (route, body) => {
     const response = await fetch(`${apiUrl}/api/data-reader/${route}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Application-Session": getApplicationSessionId() },
       body: JSON.stringify(body),
     });
     const result = await response.json();

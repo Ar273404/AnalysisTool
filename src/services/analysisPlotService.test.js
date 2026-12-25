@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { parseRadarTrackFile } from "./radar/radarTrackParser";
 import {
   buildGpsRadarOverlay,
   buildGpsTrajectoryPlot,
   buildSelectedPlots,
   calculatePaddedDomain,
   areAzimuthReferencesCompatible,
+  assessTimeAlignment,
   findNearestPlotPoint,
   getBrushSelectionForXRange,
   getBrushXRange,
@@ -56,6 +59,36 @@ describe("Nearest plotted point selection", () => {
 });
 
 describe("Radar plot data association", () => {
+  it("preserves valid points but splits lines at missing measurements and azimuth wrap", () => {
+    const records = [359, null, 2, 359].map((azimuth, index) => ({
+      timestamp: `2026-08-24T10:30:0${index}Z`, azimuth,
+    }));
+    const result = buildSelectedPlots([["timeVsAzimuth"]], [], [{ trackId: "A", records }],
+      null, { enabled: false }, { azimuth: "deg" }, "RADAR_ONLY");
+    const plot = result.plots[0];
+    expect(plot.points.map((point) => [point.x, point.y, point.segment])).toEqual([
+      [0, 359, 1], [2, 2, 2], [3, 359, 3],
+    ]);
+    expect(plot.series).toHaveLength(3);
+    expect(result.unavailable.join(" ")).toContain("1 of 4");
+  });
+
+  it("maps the bundled sample radar records to the correct numerical plot coordinates", async () => {
+    const text = readFileSync(new URL("../../public/sample_radar_tracks.json", import.meta.url), "utf8");
+    const parsed = await parseRadarTrackFile({ text: async () => text });
+    const result = buildSelectedPlots(
+      [["timeVsRange"], ["timeVsAzimuth"], ["timeVsElevation"], ["rangeVsElevation"], ["rangeVsAzimuth"]],
+      [], parsed.tracks, parsed.rangeUnit, { enabled: false }, parsed.units, "RADAR_ONLY",
+    );
+    const expected = [[0, 47], [0, -18], [0, 3.92], [47, 3.92], [47, -18]];
+    expect(result.plots).toHaveLength(expected.length);
+    result.plots.forEach((plot, index) => {
+      const point = plot.points.find((entry) => entry.trackId === "TRK-001" && entry.timestamp === "2026-08-24T10:30:00Z");
+      expect([point.x, point.y]).toEqual(expected[index]);
+      expect(point.rawData).toMatchObject({ range: 47, azimuth: -18, elevation: 3.92 });
+    });
+  });
+
   it("keeps each track point paired with its own source record", () => {
     const plots = buildSelectedPlots(
       [["timeVsElevation"]],
@@ -199,6 +232,38 @@ describe("Radar chart axis domains", () => {
 });
 
 describe("GPS and Radar combined plotting", () => {
+  const timeRecord = (timestamp) => ({ timestamp, rangeKm: 1, range: 2 });
+  const track = (...timestamps) => ({ trackId: "A", records: timestamps.map(timeRecord) });
+
+  it("reports matching and partial intervals using explicit time-zone offsets", () => {
+    const gps = [timeRecord("2026-08-24T10:00:00Z"), timeRecord("2026-08-24T10:00:02Z")];
+    expect(assessTimeAlignment(gps, [track("2026-08-24T15:30:00+05:30", "2026-08-24T15:30:02+05:30")]).status).toBe("overlap");
+    expect(assessTimeAlignment(gps, [track("2026-08-24T10:00:01Z", "2026-08-24T10:00:03Z")]).status).toBe("partial");
+  });
+
+  it("reports disjoint tracks without treating their intervening gap as an overlap", () => {
+    const gps = [timeRecord("2026-08-24T10:00:05Z")];
+    const tracks = [track("2026-08-24T10:00:00Z"), { ...track("2026-08-24T10:00:10Z"), trackId: "B" }];
+    const result = buildSelectedPlots([["timeVsRange"]], gps, tracks, "km", { enabled: false }, { range: "km" }, "GPS_RADAR_COMBINED");
+    expect(result.alignment.status).toBe("no-overlap");
+    expect(result.unavailable.join(" ")).toContain("do not overlap");
+    expect(result.plots[0].points).toHaveLength(3);
+  });
+
+  it("does not align timestamps without an unambiguous date and time zone", () => {
+    const gps = [{ ...timeRecord("2026-08-24T10:00:00Z"), sourceFormat: "CSV", time: "2026-08-24T10:00:00" }];
+    const result = buildSelectedPlots([["timeVsRange"]], gps, [track("2026-08-24T10:00:00Z")], "km", { enabled: false }, { range: "km" }, "GPS_RADAR_COMBINED");
+    expect(result.alignment.status).toBe("unavailable");
+    expect(result.unavailable.join(" ")).toContain("ambiguous timestamp");
+    expect(result.plots[0].points.map((point) => point.source)).toEqual(["Radar"]);
+  });
+
+  it("does not compare relative radar time against absolute GPS time", () => {
+    const gps = [timeRecord("2026-08-24T10:00:00Z")];
+    const radar = [{ records: [{ timestampIsAbsolute: false, relativeMilliseconds: 0 }] }];
+    expect(assessTimeAlignment(gps, radar).status).toBe("unavailable");
+  });
+
   it("plots selected GPS and Radar records together without timestamp matching", () => {
     const result = buildSelectedPlots(
       [["timeVsRange"]],
@@ -216,6 +281,8 @@ describe("GPS and Radar combined plotting", () => {
     expect(result.plots[0].series).toEqual(["GPS", "Radar A", "Radar B"]);
     expect(result.plots[0].points.map((point) => point.x)).toEqual([0, 3600, 7200]);
     expect(result.plots[0].points.map((point) => point.y)).toEqual([1, 2, 3]);
+    expect(result.alignment.status).toBe("no-overlap");
+    expect(result.unavailable.join(" ")).toContain("not temporally aligned");
   });
 
   const timestamps = ["2026-08-24T10:30:00Z", "2026-08-24T10:30:01Z"];
@@ -358,9 +425,10 @@ describe("GPS and Radar combined plotting", () => {
     expect(geographic.points).toHaveLength(3);
     expect(geographic.points.find((point) => point.timestamp === "invalid").utcTimestamp).toBeNull();
     expect(range.points.map((point) => point.source)).toEqual(["GPS", "Radar"]);
+    expect(noOverlap.warnings.join(" ")).toContain("do not overlap");
   });
 
-  it("normalizes equivalent azimuth ranges and excludes undeclared or different references", () => {
+  it("preserves source azimuth values and excludes incompatible or undeclared conventions", () => {
     const gpsMetadata = {
       azimuthReference: "TRUE_NORTH_CLOCKWISE",
       azimuthRange: "0-360",
@@ -401,11 +469,15 @@ describe("GPS and Radar combined plotting", () => {
       "GPS_RADAR_COMBINED",
       { gpsMetadata, radarMetadata: matchingMetadata },
     );
-    expect(result.plots[0].points.map((point) => point.y)).toEqual([350, 350]);
-    expect(result.plots[0].points[1]).toMatchObject({
-      azimuth: -10,
-      normalizedAzimuth: 350,
-    });
+    expect(result.plots[0].points.map((point) => point.y)).toEqual([350]);
+    expect(result.unavailable.join(" ")).toContain("angular reference is not declared compatible");
+
+    const radarOnly = buildSelectedPlots(
+      [["timeVsAzimuth"]], [],
+      [{ trackId: "A", records: [{ timestamp: "2026-08-24T10:00:00Z", azimuth: -10 }] }],
+      null, { enabled: false }, { azimuth: "deg" }, "RADAR_ONLY",
+    );
+    expect(radarOnly.plots[0].points[0]).toMatchObject({ y: -10, azimuth: -10, trackId: "A" });
 
     const incompatible = buildSelectedPlots(
       [["timeVsAzimuth"]],
@@ -430,6 +502,24 @@ describe("GPS and Radar combined plotting", () => {
 });
 
 describe("GPS trajectory plotting", () => {
+  it("rejects invalid coordinates and mixed absolute and relative times", () => {
+    expect(() => buildGpsTrajectoryPlot([
+      { timestamp: "2026-08-24T10:30:00Z", latitude: 91, longitude: 1 },
+    ])).toThrow("invalid coordinates");
+    expect(() => buildGpsTrajectoryPlot([
+      { timestamp: "2026-08-24T10:30:00Z", latitude: 1, longitude: 1 },
+      { timestamp: "10:30:00", timestampIsAbsolute: false, relativeMilliseconds: 0, latitude: 1, longitude: 1 },
+    ])).toThrow("cannot combine");
+  });
+
+  it("does not fabricate UTC dates in a time-only GPS overlay", () => {
+    const result = buildGpsRadarOverlay(
+      [{ timestamp: "10:30:00", timestampIsAbsolute: false, relativeMilliseconds: 0, latitude: 1, longitude: 2 }],
+      [], null, null, { enabled: false }, {}, { includeRange: false },
+    );
+    expect(result.plots[0].points[0]).toMatchObject({ timestamp: "10:30:00", utcTimestamp: null });
+  });
+
   it("sorts GPS records by timestamp and allows unavailable altitude", () => {
     const plot = buildGpsTrajectoryPlot([
       {
@@ -456,6 +546,7 @@ describe("GPS trajectory plotting", () => {
       altitude: 80,
     });
     expect(plot.chartData[1].altitude).toBeUndefined();
+    expect(plot.statistics.trajectoryDistanceMeters).toBeNull();
     expect(plot.statistics.minimumAltitude).toBe(80);
     expect(plot.statistics.maximumAltitude).toBe(80);
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSelectedPlots } from "./analysisPlotService";
-import { getDatasetByMode, getUnknownUnitWarnings, validateSelectedParameters } from "./plotDataValidationService";
+import { getDatasetByMode, getUnknownUnitWarnings, validateGraphRequirements, validateSelectedParameters } from "./plotDataValidationService";
 
 const options = [
   ["timeVsAzimuth"],
@@ -20,6 +20,28 @@ const radarTracks = [
 ];
 
 describe("Radar plot angle units", () => {
+  it("does not validate or generate removed plots while retaining Time vs RCS", () => {
+    const removed = ["rangeVsRcs", "timeVsEast", "timeVsNorth", "timeVsUp", "pri", "timeVsPrf"];
+    const tracks = [{ trackId: "A", records: [{
+      timestamp: "2026-12-08T12:00:00Z", range: 1, rcs: 5, pri: 6, prf: 7,
+    }] }];
+    const dataset = getDatasetByMode("RADAR_ONLY", [], tracks);
+    for (const id of removed)
+      expect(validateGraphRequirements(id, dataset).supported).toBe(false);
+    const options = [...removed, "timeVsRcs"].map((id) => [id]);
+    expect(buildSelectedPlots(options, [], tracks, "km", { enabled: false }, { rcs: "dbsm" }, "RADAR_ONLY")
+      .plots.map((plot) => plot.id)).toEqual(["timeVsRcs"]);
+    expect(getUnknownUnitWarnings(removed.map((id) => [id]), {}, null, tracks, "RADAR_ONLY")).toEqual([]);
+  });
+  it("accepts relative GPS time for elapsed-time plots", () => {
+    const dataset = getDatasetByMode("GPS_ONLY", [{
+      timestamp: "10:30:00",
+      timestampIsAbsolute: false,
+      relativeMilliseconds: 0,
+      altitude: 100,
+    }], []);
+    expect(validateSelectedParameters([["timeVsAltitude"]], dataset).supportedOptions).toEqual(["timeVsAltitude"]);
+  });
   it("keeps a combined graph available when only one source has its parameter", () => {
     const dataset = getDatasetByMode(
       "GPS_RADAR_COMBINED",

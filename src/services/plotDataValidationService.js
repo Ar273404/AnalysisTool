@@ -21,13 +21,6 @@ const graphRequirements = {
     gpsY: "Altitude",
     y: "Altitude",
   },
-  timeVsAltitude: {
-    x: "Elapsed Time",
-    gpsY: "Altitude",
-  },
-  timeVsEast: { x: "Elapsed Time", gpsY: "East" },
-  timeVsNorth: { x: "Elapsed Time", gpsY: "North" },
-  timeVsUp: { x: "Elapsed Time", gpsY: "Up" },
   timeVsSnr: { x: "Elapsed Time", gpsY: "SNR", radarY: "SNR" },
   timeVsRcs: { x: "Elapsed Time", gpsY: "RCS", radarY: "RCS" },
   timeVsSpeed: { x: "Elapsed Time", gpsY: "Speed", radarY: "Speed" },
@@ -36,9 +29,6 @@ const graphRequirements = {
   rangeVsAzimuth: { x: "Range", gpsY: "Azimuth", radarY: "Azimuth" },
   rangeVsHeight: { x: "Range", radarY: "Radar Height" },
   rangeVsSnr: { x: "Range", gpsY: "SNR", radarY: "SNR" },
-  rangeVsRcs: { x: "Range", gpsY: "RCS", radarY: "RCS" },
-  pri: { x: "Elapsed Time", gpsY: "PRI", radarY: "PRI" },
-  timeVsPrf: { x: "Elapsed Time", gpsY: "PRF", radarY: "PRF" },
 };
 
 const gpsFields = {
@@ -47,9 +37,6 @@ const gpsFields = {
   Latitude: ["latitude"],
   Longitude: ["longitude"],
   Altitude: ["altitude"],
-  East: ["east"],
-  North: ["north"],
-  Up: ["up"],
   Range: ["rangeKm", "range"],
   Azimuth: ["azimuth"],
   Elevation: ["elevation"],
@@ -57,8 +44,6 @@ const gpsFields = {
   RCS: ["rcs"],
   Speed: ["speed"],
   Heading: ["heading"],
-  PRI: ["pri"],
-  PRF: ["prf"],
 };
 
 const radarFields = {
@@ -75,8 +60,6 @@ const radarFields = {
   RCS: ["rcs"],
   Speed: ["speed"],
   Heading: ["heading"],
-  PRI: ["pri"],
-  PRF: ["prf"],
 };
 
 function isValidValue(value) {
@@ -97,9 +80,15 @@ function hasValue(records, fields) {
 function hasTimestamp(records) {
   return records.some(
     (record) =>
-      typeof record.timestamp === "string" &&
-      Number.isFinite(Date.parse(record.timestamp)),
+      hasValidTimestamp(record),
   );
+}
+
+function hasValidTimestamp(record) {
+  if (record.timestampIsAbsolute === false)
+    return Number.isFinite(record.relativeMilliseconds);
+  return typeof record.timestamp === "string" &&
+    Number.isFinite(Date.parse(record.timestamp));
 }
 
 function recordsForSource(dataset, source) {
@@ -116,12 +105,11 @@ function parameterIsAvailable(dataset, source, parameter) {
 
 function recordHasParameter(record, source, parameter) {
   if (parameter === "Timestamp")
-    return typeof record.timestamp === "string" &&
-      Number.isFinite(Date.parse(record.timestamp));
+    return hasValidTimestamp(record);
   if (parameter === "Elapsed Time") {
     const timeFields = (source === "gps" ? gpsFields : radarFields)[parameter];
     return (
-      Number.isFinite(Date.parse(record.timestamp)) ||
+      hasValidTimestamp(record) ||
       hasValue([record], timeFields || [])
     );
   }
@@ -245,16 +233,14 @@ export function getUnknownUnitWarnings(
 
   const selectedIds = new Set(options.map(([id]) => id));
   const requiredUnits = [
-    ["range", ["timeVsRange", "rangeVsElevation", "rangeVsAzimuth", "rangeVsHeight", "rangeVsSnr", "rangeVsRcs"]],
+    ["range", ["timeVsRange", "rangeVsElevation", "rangeVsAzimuth", "rangeVsHeight", "rangeVsSnr"]],
     ["azimuth", ["timeVsAzimuth", "rangeVsAzimuth"]],
     ["elevation", ["timeVsElevation", "rangeVsElevation"]],
     ["height", ["timeVsHeight", "rangeVsHeight"]],
     ["snr", ["timeVsSnr", "rangeVsSnr"]],
-    ["rcs", ["timeVsRcs", "rangeVsRcs"]],
+    ["rcs", ["timeVsRcs"]],
     ["speed", ["timeVsSpeed"]],
     ["heading", ["timeVsHeading"]],
-    ["pri", ["pri"]],
-    ["prf", ["timeVsPrf"]],
   ];
 
   return requiredUnits.flatMap(([field, optionIds]) => {

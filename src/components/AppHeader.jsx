@@ -17,8 +17,8 @@ const navItems = [
   { label: "Home", to: "/", icon: Home },
   { label: "Analysis Tools", to: "/analysis", icon: Activity },
   { label: "Data Reader", to: "/data-reader", icon: FolderOpen },
-  { label: "Report Gen", to: "/report-generation", icon: FileText },
   { label: "Utility Tool", to: "/utility", icon: Wrench },
+  { label: "Report Gen", to: "/report-generation", icon: FileText },
   { label: "Summary Control", to: "/summary", icon: Gauge },
   { label: "Plot Gen", to: "/plot-generation", icon: BarChart3 },
 ];
