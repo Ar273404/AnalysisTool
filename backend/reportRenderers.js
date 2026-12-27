@@ -246,6 +246,180 @@ function drawModuleStrip(doc, y, width, colors) {
   }
 }
 
+function drawCombinedCoverAndToc(doc, config, sections, pageWidth, pageHeight, colors) {
+  // Combines cover image and table of contents on a single A4 portrait page
+  // Upper 60%: Cover design
+  // Lower 40%: Table of Contents
+
+  const coverHeightPercent = 0.60;
+  const tocHeightPercent = 0.40;
+  const coverHeight = pageHeight * coverHeightPercent;
+  const tocHeight = pageHeight * tocHeightPercent;
+  const tocStartY = coverHeight;
+
+  try {
+    // ===== UPPER SECTION: COVER =====
+    if (config.coverImagePath) {
+      // Scale cover image to fit upper section
+      // Cover image is 1365×865px
+      const imageAspectRatio = 1365 / 865;
+
+      // Calculate scaled dimensions to fit cover section
+      let scaledWidth = pageWidth;
+      let scaledHeight = pageWidth / imageAspectRatio;
+
+      // If image is too tall for cover section, scale by height instead
+      if (scaledHeight > coverHeight) {
+        scaledHeight = coverHeight;
+        scaledWidth = scaledHeight * imageAspectRatio;
+      }
+
+      // Center image horizontally in cover section
+      const xOffset = (pageWidth - scaledWidth) / 2;
+      doc.image(config.coverImagePath, xOffset, 0, { width: scaledWidth, height: scaledHeight });
+
+      // Calculate text field scaling factors
+      const imageWidthPx = 1365;
+      const imageHeightPx = 865;
+      const scaleX = scaledWidth / imageWidthPx;
+      const scaleY = scaledHeight / imageHeightPx;
+
+      // Render text fields on cover
+      const fields = [
+        {
+          value: config.title || "",
+          x: Math.round(1005 * scaleX + xOffset),
+          y: Math.round(220 * scaleY),
+          width: Math.round(320 * scaleX),
+          height: Math.round(35 * scaleY),
+          fontSize: 9,
+          maxLines: 2,
+        },
+        {
+          value: config.author || config.preparedBy || "",
+          x: Math.round(1005 * scaleX + xOffset),
+          y: Math.round(310 * scaleY),
+          width: Math.round(320 * scaleX),
+          height: Math.round(35 * scaleY),
+          fontSize: 8,
+          maxLines: 1,
+        },
+        {
+          value: config.date || "",
+          x: Math.round(1005 * scaleX + xOffset),
+          y: Math.round(400 * scaleY),
+          width: Math.round(320 * scaleX),
+          height: Math.round(35 * scaleY),
+          fontSize: 8,
+          maxLines: 1,
+        },
+        {
+          value: config.organization || "",
+          x: Math.round(1005 * scaleX + xOffset),
+          y: Math.round(490 * scaleY),
+          width: Math.round(320 * scaleX),
+          height: Math.round(35 * scaleY),
+          fontSize: 8,
+          maxLines: 1,
+        },
+        {
+          value: config.description || "",
+          x: Math.round(1005 * scaleX + xOffset),
+          y: Math.round(570 * scaleY),
+          width: Math.round(320 * scaleX),
+          height: Math.round(100 * scaleY),
+          fontSize: 7,
+          maxLines: 3,
+        },
+      ];
+
+      // Render text overlays
+      for (const field of fields) {
+        if (!field.value) continue;
+
+        doc.font("Helvetica").fontSize(field.fontSize).fillColor("#1a1a1a").opacity(1);
+
+        const textLines = String(field.value).split("\n");
+        let yOffset = field.y + 2;
+        let lineCount = 0;
+
+        for (const line of textLines) {
+          if (lineCount >= field.maxLines) break;
+
+          const lineCharLimit = Math.floor(field.width / (field.fontSize * 0.55));
+          const wrappedLines = line.length > lineCharLimit ? line.match(new RegExp(`.{1,${lineCharLimit}}(?:\\s|$)`, 'g')) || [line] : [line];
+
+          for (const wrappedLine of wrappedLines) {
+            if (lineCount >= field.maxLines) break;
+
+            const textHeight = doc.heightOfString(wrappedLine, { width: field.width - 4 });
+            if (yOffset + textHeight > field.y + field.height) break;
+
+            doc.text(wrappedLine, field.x + 2, yOffset, {
+              width: field.width - 4,
+              align: "left",
+            });
+
+            yOffset += textHeight + 0.5;
+            lineCount += 1;
+          }
+        }
+      }
+    }
+
+    // ===== LOWER SECTION: TABLE OF CONTENTS =====
+    if (sections && sections.length > 0) {
+      const tocLeftMargin = 54;
+      const tocWidth = pageWidth - 108;
+      const tocTopMargin = tocStartY + 12;
+
+      // TOC heading
+      doc.font("Helvetica-Bold").fontSize(13).fillColor(`#${colors.navy}`);
+      doc.text("TABLE OF CONTENTS", tocLeftMargin, tocTopMargin, { width: tocWidth });
+
+      // Underline
+      doc.strokeColor(`#${colors.cyan}`).lineWidth(1.5);
+      doc.moveTo(tocLeftMargin, tocTopMargin + 18).lineTo(tocLeftMargin + tocWidth, tocTopMargin + 18).stroke();
+
+      let y = tocTopMargin + 28;
+      const tocBottomMargin = pageHeight - 20;
+      const lineHeight = 14;
+
+      for (const section of sections) {
+        if (!section.title) continue;
+        if (y > tocBottomMargin - lineHeight) break; // No more space
+
+        const pageNum = section.pageNumber || "—";
+        const pageStr = String(pageNum);
+
+        // Calculate available space for dots
+        doc.font("Helvetica").fontSize(8);
+        const titleWidth = doc.widthOfString(section.title.substring(0, 40));
+        const pageWidth2 = doc.widthOfString(pageStr);
+        const dotsWidth = tocWidth - titleWidth - pageWidth2 - 10;
+        const dotCount = Math.max(2, Math.floor(dotsWidth / 2));
+
+        // Draw title
+        doc.fillColor(`#${colors.navy}`);
+        doc.text(section.title.substring(0, 50), tocLeftMargin, y, { width: tocWidth - pageWidth2 - 20 });
+
+        // Draw dots
+        doc.fillColor(`#${colors.muted}`);
+        const dots = ".".repeat(dotCount);
+        doc.text(dots, tocLeftMargin + titleWidth + 5, y, { width: dotsWidth - 5 });
+
+        // Draw page number
+        doc.fillColor(`#${colors.navy}`);
+        doc.text(pageStr, tocLeftMargin + tocWidth - 20, y, { width: 20, align: "right" });
+
+        y += lineHeight;
+      }
+    }
+  } catch (error) {
+    console.warn("Error rendering combined cover and TOC:", error.message);
+  }
+}
+
 function renderTableOfContents(doc, sections, pageWidth, colors) {
   // Renders a professional Table of Contents with dotted leaders
   const y0 = 88;
@@ -384,19 +558,23 @@ async function renderPdf(outputPath, config, sections, colors, operations = []) 
         doc.font(font).fontSize(size).fillColor(`#${color}`).text(String(value), x, top, { width: w });
       };
       if (includeCover(config)) {
-        // Create cover page in landscape if using image-based design
-        if (config.coverImagePath) {
-          doc.addPage({ size: config.pageSize === "Letter" ? [792, 612] : [595, 842], landscape: true });
-          page += 1;
-          pageWidth = doc.page.width;
-          pageHeight = doc.page.height;
-          width = pageWidth - 108;
-          bottom = pageHeight - 54;
-          y = 54;
+        newPage();
+        // Render combined cover + TOC on first page
+        if (config.coverImagePath && config.includeToc && sections.length) {
+          // Build TOC entries with page numbers (adjusted for new pagination)
+          const tocEntries = [];
+          for (const section of sections) {
+            const pageNum = references.has(section) ? references.get(section) : page + 1;
+            tocEntries.push({
+              title: section.title,
+              pageNumber: pageNum,
+            });
+          }
+          drawCombinedCoverAndToc(doc, config, tocEntries, pageWidth, pageHeight, colors);
+        } else if (config.coverImagePath) {
+          // Image-based cover only (without TOC)
           drawImageBasedCoverPage(doc, config, pageWidth, pageHeight, colors);
         } else {
-          // Fallback to programmatic cover page generation (portrait)
-          newPage();
 
           // 2. Draw diagonal cyan accents
           doc.fillColor(`#${colors.cyan}`).opacity(0.15);
@@ -536,7 +714,8 @@ async function renderPdf(outputPath, config, sections, colors, operations = []) 
 
         y = pageHeight - 54;
       }
-      if (config.includeToc && sections.length) {
+      // Skip rendering separate TOC if it was already included in combined cover+TOC
+      if (config.includeToc && sections.length && !(config.coverImagePath && includeCover(config))) {
         newPage();
         // Build TOC entries with actual page numbers
         const tocEntries = [];
