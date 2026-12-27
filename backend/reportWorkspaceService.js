@@ -174,36 +174,18 @@ function operationsForSections(operations, configuredSections) {
   if (!Array.isArray(configuredSections)) return operations;
   const sections = new Set(configuredSections);
   const resultSections = [
-    "Analysis Tools Results", "GPS Analysis", "Radar Track Analysis",
-    "Combined GPS and Radar Analysis", "Data Reader Results",
-    "Channel-wise Monitoring Details", "Utility Tool Results", "Dwell Monitoring Details",
+    "Analysis Tools Results", "Data Reader Results", "Utility Tool Results",
   ];
   if (!resultSections.some((section) => sections.has(section))) return operations;
   return operations.filter((operation) => {
-    const operationName = operation.operation.toLowerCase();
     if (operation.module === "analysis-tools") {
-      const mode = operation.configuration?.mode;
-      const combined = mode === "GPS_RADAR_COMBINED" || operationName.includes("combined");
-      const gps = mode === "GPS_ONLY" || (!combined && operationName.includes("gps"));
-      const radar = mode === "RADAR_ONLY" || (!combined && operationName.includes("radar"));
-      return (
-        sections.has("Analysis Tools Results") ||
-        (combined && sections.has("Combined GPS and Radar Analysis")) ||
-        (gps && sections.has("GPS Analysis")) ||
-        (radar && sections.has("Radar Track Analysis"))
-      );
+      return sections.has("Analysis Tools Results");
     }
     if (operation.module === "data-reader") {
-      return (
-        sections.has("Data Reader Results") ||
-        sections.has("Channel-wise Monitoring Details")
-      );
+      return sections.has("Data Reader Results");
     }
     if (operation.module === "utility-tool") {
-      return (
-        sections.has("Utility Tool Results") ||
-        sections.has("Dwell Monitoring Details")
-      );
+      return sections.has("Utility Tool Results");
     }
     return false;
   });
