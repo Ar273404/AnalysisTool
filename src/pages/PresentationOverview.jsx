@@ -302,7 +302,7 @@ function SlideBody({ slide }) {
             <p className="presentation-home-overview">{slide.summary}</p>
             <div className="presentation-home-callout">
               <h2>Main navigation</h2>
-              <p>Home · Analysis Tools · Data Reader · Report Generation · Utility Tool · Summary Control · Plot Generation</p>
+              <p>Home · Analysis Tools · Data Reader · Report Generation · Utility Tool · Plot Generation</p>
             </div>
           </section>
           <section className="presentation-home-visual">

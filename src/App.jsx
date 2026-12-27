@@ -9,7 +9,6 @@ const pages = {
   "/data-reader": lazy(() => import("./pages/DataReader")),
   "/utility": lazy(() => import("./pages/UtilityTool")),
   "/report-generation": lazy(() => import("./pages/ReportGeneration")),
-  "/summary": lazy(() => import("./pages/SummaryControl")),
   "/plot-generation": lazy(() => import("./pages/PlotGeneration")),
   "/description": lazy(() => import("./pages/PresentationOverview")),
 };

@@ -2,8 +2,6 @@ import { NavLink } from "react-router-dom";
 import {
   Activity,
   Home,
-  Settings,
-  Gauge,
   FolderOpen,
   FileText,
   Wrench,
@@ -19,7 +17,6 @@ const navItems = [
   { label: "Data Reader", to: "/data-reader", icon: FolderOpen },
   { label: "Utility Tool", to: "/utility", icon: Wrench },
   { label: "Report Gen", to: "/report-generation", icon: FileText },
-  { label: "Summary Control", to: "/summary", icon: Gauge },
   { label: "Plot Gen", to: "/plot-generation", icon: BarChart3 },
 ];
 
