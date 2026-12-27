@@ -82,14 +82,92 @@ export function assessTimeAlignment(gpsRecords, radarTracks) {
   };
 }
 
+export function matchTimestamps(gpsRecords, radarTracks, toleranceMs = TIMESTAMP_MATCHING_TOLERANCE_MS) {
+  const gpsTimestamps = gpsRecords
+    .map((record, index) => ({
+      index,
+      ms: comparableGpsTimestamp(record),
+      record,
+    }))
+    .filter((item) => item.ms !== null);
+
+  const radarTimestamps = radarTracks.flatMap((track) =>
+    track.records
+      .map((record, recordIndex) => ({
+        trackId: track.trackId,
+        recordIndex,
+        ms: timestampMilliseconds(record),
+        record,
+      }))
+      .filter((item) => item.ms !== null),
+  );
+
+  if (!gpsTimestamps.length || !radarTimestamps.length) {
+    return {
+      matches: [],
+      unmatchedGps: gpsRecords.length,
+      unmatchedRadar: radarTimestamps.length,
+      totalGps: gpsRecords.length,
+      totalRadar: radarTimestamps.length,
+      matchedCount: 0,
+      matchingPercentage: 0,
+    };
+  }
+
+  const matches = [];
+  const matchedGpsIndices = new Set();
+  const matchedRadarIndices = new Set();
+
+  // For each GPS record, find radar records within tolerance
+  gpsTimestamps.forEach((gps) => {
+    const candidates = radarTimestamps.filter((radar) =>
+      Math.abs(radar.ms - gps.ms) <= toleranceMs,
+    );
+
+    if (candidates.length > 0) {
+      // Match with the closest radar record
+      const closest = candidates.reduce((best, current) =>
+        Math.abs(current.ms - gps.ms) < Math.abs(best.ms - gps.ms) ? current : best,
+      );
+
+      matches.push({
+        gpsIndex: gps.index,
+        gpsTimestamp: gps.ms,
+        radarTrackId: closest.trackId,
+        radarRecordIndex: closest.recordIndex,
+        radarTimestamp: closest.ms,
+        timeDiffMs: Math.abs(closest.ms - gps.ms),
+      });
+
+      matchedGpsIndices.add(gps.index);
+      // Don't mark radar as matched yet - allow many-to-one for different GPS records
+    }
+  });
+
+  // Count unique matched radar records
+  const uniqueRadarMatches = new Set(matches.map((m) => `${m.radarTrackId}:${m.radarRecordIndex}`));
+  const matchedCount = matches.length;
+
+  return {
+    matches,
+    unmatchedGps: gpsRecords.length - matchedGpsIndices.size,
+    unmatchedRadar: radarTimestamps.length - uniqueRadarMatches.size,
+    totalGps: gpsRecords.length,
+    totalRadar: radarTimestamps.length,
+    matchedCount,
+    matchingPercentage: gpsRecords.length > 0 ? (matchedGpsIndices.size / gpsRecords.length) * 100 : 0,
+  };
+}
+
 function timeAlignmentWarning(alignment) {
   if (alignment.status === "unavailable")
     return "GPS/Radar time alignment is unavailable: a source lacks unambiguous dated timestamps with a time zone.";
   if (alignment.status === "no-overlap")
     return "GPS and Radar time ranges do not overlap; the sources are not temporally aligned.";
   if (alignment.status === "partial")
-    return "GPS and Radar time ranges overlap only partially; range overlap does not establish clock synchronization or matched measurements.";
-  return "GPS and Radar time ranges overlap; range overlap does not establish clock synchronization or matched measurements.";
+    return "GPS and Radar time ranges overlap only partially. Timestamps are within range but not necessarily synchronized.";
+  // For "overlap" status, provide synchronization and matching statistics
+  return null; // Will be replaced with actual matching statistics
 }
 
 function normalizedConvention(value) {
@@ -170,7 +248,37 @@ function areAngularReferencesCompatible(field, gpsMetadata, radarMetadata) {
     return true;
   }
 
-  // For other angular fields (heading), use the original logic
+  // For heading, use confirmed conventions for target course compatibility
+  if (field === "heading") {
+    const confirmedNormalized = normalizedConvention(CONFIRMED_HEADING_METADATA.headingReference);
+    const gpsReference = normalizedConvention(gpsMetadata?.[referenceField]);
+    const radarReference = normalizedConvention(radarMetadata?.[referenceField]);
+
+    // GPS: Course over ground (direction of motion)
+    // Radar: Target course (direction of motion)
+    // Both can use same reference (True North, clockwise, 0-360)
+    const effectiveGpsReference = gpsReference || confirmedNormalized;
+    const effectiveRadarReference = radarReference || confirmedNormalized;
+
+    if (
+      !effectiveGpsReference ||
+      !effectiveRadarReference ||
+      effectiveGpsReference !== effectiveRadarReference
+    )
+      return false;
+
+    // Check angular range compatibility
+    const rangeField = `${field}Range`;
+    const confirmedRange = normalizeAngularRange(CONFIRMED_HEADING_METADATA.headingRange);
+    const gpsRange = normalizeAngularRange(gpsMetadata?.[rangeField]) || confirmedRange;
+    const radarRange = normalizeAngularRange(radarMetadata?.[rangeField]) || confirmedRange;
+
+    if (gpsRange !== "unknown" && radarRange !== "unknown")
+      return gpsRange === radarRange;
+    return true;
+  }
+
+  // For any other angular fields, use the original logic
   const gpsReference = normalizedConvention(gpsMetadata?.[referenceField]);
   const radarReference = normalizedConvention(radarMetadata?.[referenceField]);
   if (
@@ -208,6 +316,14 @@ export const CONFIRMED_RADAR_AZIMUTH_METADATA = {
   azimuthReference: "TRUE_NORTH_CLOCKWISE",
   azimuthRange: "0-360",
 };
+
+export const CONFIRMED_HEADING_METADATA = {
+  headingReference: "TRUE_NORTH_CLOCKWISE",
+  headingRange: "0-360",
+  headingSemantics: "TARGET_COURSE",
+};
+
+export const TIMESTAMP_MATCHING_TOLERANCE_MS = 500;
 
 export function toUnsignedAzimuth(value) {
   return ((value % 360) + 360) % 360;
@@ -764,6 +880,7 @@ export function buildSelectedPlots(
 ) {
   const comparingSources = mode === "GPS_RADAR_COMBINED" && gpsRecords.length && radarTracks.some((track) => track.records.length);
   const alignment = comparingSources ? assessTimeAlignment(gpsRecords, radarTracks) : null;
+  const timestampMatching = comparingSources ? matchTimestamps(gpsRecords, radarTracks) : null;
   const relativeGps = comparingSources
     ? gpsRecords.filter((record) => comparableGpsTimestamp(record) === null)
     : [];
@@ -782,7 +899,20 @@ export function buildSelectedPlots(
       )
     : 0;
   const plots = [];
-  const unavailable = alignment ? [timeAlignmentWarning(alignment)] : [];
+  const unavailable = [];
+
+  // Add time alignment warning
+  const baseWarning = alignment ? timeAlignmentWarning(alignment) : null;
+  if (baseWarning) unavailable.push(baseWarning);
+
+  // Add timestamp matching status for overlap/partial cases
+  if (comparingSources && alignment && ["overlap", "partial"].includes(alignment.status) && timestampMatching) {
+    const { matchedCount, totalGps, totalRadar, unmatchedGps, unmatchedRadar } = timestampMatching;
+    unavailable.push(
+      `Timestamp matching (500 ms tolerance): ${matchedCount} of ${totalGps} GPS records matched with Radar. ` +
+      `Total: ${totalGps} GPS, ${totalRadar} Radar. Unmatched: ${unmatchedGps} GPS, ${unmatchedRadar} Radar.`,
+    );
+  }
 
   selectedOptions.forEach(([id]) => {
     const definition = getPlotDefinition(id);
@@ -875,7 +1005,7 @@ export function buildSelectedPlots(
       ],
     });
   });
-  return { plots, unavailable, alignment };
+  return { plots, unavailable, alignment, timestampMatching };
 }
 
 export function calculateTrajectoryDistance(records) {

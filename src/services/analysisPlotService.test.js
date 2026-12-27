@@ -8,10 +8,13 @@ import {
   calculatePaddedDomain,
   areAzimuthReferencesCompatible,
   assessTimeAlignment,
+  matchTimestamps,
   findNearestPlotPoint,
   getBrushSelectionForXRange,
   getBrushXRange,
   isPointInXRange,
+  CONFIRMED_HEADING_METADATA,
+  TIMESTAMP_MATCHING_TOLERANCE_MS,
 } from "./analysisPlotService";
 
 describe("Nearest plotted point selection", () => {
@@ -637,5 +640,208 @@ describe("Plot brush X ranges", () => {
       startX: 0,
       endX: 40,
     });
+  });
+});
+
+describe("Timestamp matching with 500ms tolerance", () => {
+  it("matches GPS and Radar timestamps within 500ms tolerance", () => {
+    const gpsRecords = [
+      { timestamp: "2026-08-24T10:00:00Z", latitude: 26, longitude: 83, altitude: 80 },
+      { timestamp: "2026-08-24T10:00:01Z", latitude: 26.001, longitude: 83.001, altitude: 81 },
+    ];
+    const radarTracks = [
+      {
+        trackId: "TRK-001",
+        records: [
+          { timestamp: "2026-08-24T10:00:00.100Z" }, // 100ms offset - should match first GPS
+          { timestamp: "2026-08-24T10:00:00.700Z" }, // 700ms offset - outside tolerance
+          { timestamp: "2026-08-24T10:00:01.050Z" }, // 50ms offset - should match second GPS
+        ],
+      },
+    ];
+    const result = matchTimestamps(gpsRecords, radarTracks);
+    expect(result.matchedCount).toBe(2);
+    expect(result.totalGps).toBe(2);
+    expect(result.totalRadar).toBe(3);
+    expect(result.unmatchedGps).toBe(0);
+    expect(result.unmatchedRadar).toBe(1);
+    expect(result.matches).toHaveLength(2);
+    expect(result.matches[0].timeDiffMs).toBe(100);
+    expect(result.matches[1].timeDiffMs).toBe(50);
+  });
+
+  it("rejects records outside 500ms tolerance", () => {
+    const gpsRecords = [
+      { timestamp: "2026-08-24T10:00:00Z", latitude: 26, longitude: 83, altitude: 80 },
+    ];
+    const radarTracks = [
+      {
+        trackId: "TRK-001",
+        records: [
+          { timestamp: "2026-08-24T10:00:00.600Z" }, // 600ms - outside tolerance
+          { timestamp: "2026-08-24T10:00:00.400Z" }, // 400ms - within tolerance
+        ],
+      },
+    ];
+    const result = matchTimestamps(gpsRecords, radarTracks);
+    expect(result.matchedCount).toBe(1);
+    expect(result.unmatchedRadar).toBe(1);
+  });
+
+  it("reports matching statistics correctly", () => {
+    const gpsRecords = Array(10).fill(null).map((_, i) => ({
+      timestamp: `2026-08-24T10:00:${String(i).padStart(2, "0")}Z`,
+      latitude: 26,
+      longitude: 83,
+      altitude: 80,
+    }));
+    const radarTracks = [
+      {
+        trackId: "TRK-001",
+        records: Array(8).fill(null).map((_, i) => ({
+          timestamp: `2026-08-24T10:00:${String(i).padStart(2, "0")}Z`,
+        })),
+      },
+    ];
+    const result = matchTimestamps(gpsRecords, radarTracks);
+    expect(result.totalGps).toBe(10);
+    expect(result.totalRadar).toBe(8);
+    expect(result.matchedCount).toBe(8);
+    expect(result.unmatchedGps).toBe(2);
+    expect(result.matchingPercentage).toBeCloseTo(80, 1);
+  });
+
+  it("handles empty records gracefully", () => {
+    const result = matchTimestamps([], []);
+    expect(result.matchedCount).toBe(0);
+    expect(result.totalGps).toBe(0);
+    expect(result.totalRadar).toBe(0);
+  });
+
+  it("matches GPS against nearest Radar within tolerance", () => {
+    const gpsRecords = [
+      { timestamp: "2026-08-24T10:00:00Z", latitude: 26, longitude: 83, altitude: 80 },
+    ];
+    const radarTracks = [
+      {
+        trackId: "TRK-001",
+        records: [
+          { timestamp: "2026-08-24T10:00:00.200Z" }, // 200ms offset
+          { timestamp: "2026-08-24T10:00:00.100Z" }, // 100ms offset - should choose this
+        ],
+      },
+    ];
+    const result = matchTimestamps(gpsRecords, radarTracks);
+    expect(result.matchedCount).toBe(1);
+    expect(result.matches[0].timeDiffMs).toBe(100);
+    expect(result.matches[0].radarRecordIndex).toBe(1);
+  });
+});
+
+describe("Heading compatibility with confirmed conventions", () => {
+  it("confirms heading metadata exists and is correctly defined", () => {
+    expect(CONFIRMED_HEADING_METADATA).toEqual({
+      headingReference: "TRUE_NORTH_CLOCKWISE",
+      headingRange: "0-360",
+      headingSemantics: "TARGET_COURSE",
+    });
+  });
+
+  it("includes GPS course and Radar target course in combined plots with confirmed conventions", () => {
+    const gpsMetadata = {
+      headingReference: "TRUE_NORTH_CLOCKWISE",
+      headingRange: "0-360",
+    };
+    const result = buildSelectedPlots(
+      [["timeVsHeading"]],
+      [
+        { timestamp: "2026-08-24T10:00:00Z", heading: 45, rangeKm: 1 },
+        { timestamp: "2026-08-24T10:00:01Z", heading: 90, rangeKm: 1.1 },
+      ],
+      [{
+        trackId: "TRK-001",
+        records: [
+          { timestamp: "2026-08-24T10:00:00Z", heading: 46 },
+          { timestamp: "2026-08-24T10:00:01Z", heading: 91 },
+        ],
+      }],
+      "km",
+      { enabled: false },
+      { heading: "deg" },
+      "GPS_RADAR_COMBINED",
+      { gpsMetadata, radarMetadata: {} },
+    );
+    expect(result.plots[0].points.map((p) => p.source)).toContain("GPS");
+    expect(result.plots[0].points.map((p) => p.source)).toContain("Radar");
+  });
+
+  it("excludes heading when references are explicitly incompatible", () => {
+    const gpsMetadata = { headingReference: "TRUE_NORTH_CLOCKWISE", headingRange: "0-360" };
+    const radarMetadata = { headingReference: "MAGNETIC_NORTH", headingRange: "0-360" };
+    const result = buildSelectedPlots(
+      [["timeVsHeading"]],
+      [{ timestamp: "2026-08-24T10:00:00Z", heading: 45, rangeKm: 1 }],
+      [{ trackId: "TRK-001", records: [{ timestamp: "2026-08-24T10:00:00Z", heading: 46 }] }],
+      "km",
+      { enabled: false },
+      { heading: "deg" },
+      "GPS_RADAR_COMBINED",
+      { gpsMetadata, radarMetadata },
+    );
+    expect(result.plots[0].points.map((p) => p.source)).toEqual(["GPS"]);
+  });
+});
+
+describe("Time alignment with timestamp matching statistics", () => {
+  it("reports timestamp matching statistics when GPS and Radar are synchronized", () => {
+    const gpsRecords = Array(5).fill(null).map((_, i) => ({
+      timestamp: `2026-08-24T10:00:0${i}Z`,
+      latitude: 26,
+      longitude: 83,
+      altitude: 80,
+      rangeKm: 1,
+    }));
+    const radarTracks = [
+      {
+        trackId: "TRK-001",
+        records: Array(5).fill(null).map((_, i) => ({
+          timestamp: `2026-08-24T10:00:0${i}Z`,
+          range: 1,
+          azimuth: 45,
+        })),
+      },
+    ];
+    const result = buildSelectedPlots(
+      [["timeVsRange"]],
+      gpsRecords,
+      radarTracks,
+      "km",
+      { enabled: false },
+      { range: "km" },
+      "GPS_RADAR_COMBINED",
+      { gpsMetadata: { azimuthReference: "TRUE_NORTH_CLOCKWISE" }, radarMetadata: {} },
+    );
+    const matchingStatus = result.unavailable.find((msg) => msg.includes("Timestamp matching"));
+    expect(matchingStatus).toBeDefined();
+    expect(matchingStatus).toContain("5 of 5 GPS records matched");
+  });
+
+  it("distinguishes between partial overlap and confirmed synchronization", () => {
+    const result = assessTimeAlignment(
+      [
+        { timestamp: "2026-08-24T10:00:00Z", latitude: 26, longitude: 83, altitude: 80 },
+        { timestamp: "2026-08-24T10:00:05Z", latitude: 26.001, longitude: 83.001, altitude: 81 },
+      ],
+      [
+        {
+          trackId: "TRK-001",
+          records: [
+            { timestamp: "2026-08-24T10:00:03Z" },
+            { timestamp: "2026-08-24T10:00:08Z" },
+          ],
+        },
+      ],
+    );
+    expect(result.status).toBe("partial");
   });
 });
