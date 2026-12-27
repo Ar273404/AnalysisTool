@@ -548,11 +548,16 @@ function makeSeriesPoints(
   radarUnits,
   metadata,
   mode,
+  plotMode = "matched",
 ) {
   const points = [];
   const diagnostics = { sourceRecords: 0, excludedRecords: 0, duplicateTimestamps: 0 };
   const hasGpsData = gpsRecords.length > 0;
+
+  // In independent mode, always include radar angular values
+  // In matched mode, check compatibility as before
   const includeRadarAngularValues =
+    plotMode === "independent" ||
     !hasGpsData ||
     areAngularReferencesCompatible(
       definition.yUnitField,
@@ -877,11 +882,15 @@ export function buildSelectedPlots(
   radarUnits = {},
   mode = "RADAR_ONLY",
   metadata = {},
+  plotMode = "matched", // "independent" or "matched"
 ) {
   const comparingSources = mode === "GPS_RADAR_COMBINED" && gpsRecords.length && radarTracks.some((track) => track.records.length);
-  const alignment = comparingSources ? assessTimeAlignment(gpsRecords, radarTracks) : null;
-  const timestampMatching = comparingSources ? matchTimestamps(gpsRecords, radarTracks) : null;
-  const relativeGps = comparingSources
+
+  // For independent mode, skip timestamp alignment checks
+  const alignment = comparingSources && plotMode === "matched" ? assessTimeAlignment(gpsRecords, radarTracks) : null;
+  const timestampMatching = comparingSources && plotMode === "matched" ? matchTimestamps(gpsRecords, radarTracks) : null;
+
+  const relativeGps = comparingSources && plotMode === "matched"
     ? gpsRecords.filter((record) => comparableGpsTimestamp(record) === null)
     : [];
   const timeAlignedGps = relativeGps.length
@@ -901,23 +910,33 @@ export function buildSelectedPlots(
   const plots = [];
   const unavailable = [];
 
-  // Add time alignment warning
-  const baseWarning = alignment ? timeAlignmentWarning(alignment) : null;
-  if (baseWarning) unavailable.push(baseWarning);
+  // Add time alignment warning only in matched mode
+  if (plotMode === "matched") {
+    const baseWarning = alignment ? timeAlignmentWarning(alignment) : null;
+    if (baseWarning) unavailable.push(baseWarning);
 
-  // Add timestamp matching status for overlap/partial cases
-  if (comparingSources && alignment && ["overlap", "partial"].includes(alignment.status) && timestampMatching) {
-    const { matchedCount, totalGps, totalRadar, unmatchedGps, unmatchedRadar } = timestampMatching;
-    unavailable.push(
-      `Timestamp matching (500 ms tolerance): ${matchedCount} of ${totalGps} GPS records matched with Radar. ` +
-      `Total: ${totalGps} GPS, ${totalRadar} Radar. Unmatched: ${unmatchedGps} GPS, ${unmatchedRadar} Radar.`,
-    );
+    // Add timestamp matching status for overlap/partial cases
+    if (comparingSources && alignment && ["overlap", "partial"].includes(alignment.status) && timestampMatching) {
+      const { matchedCount, totalGps, totalRadar, unmatchedGps, unmatchedRadar } = timestampMatching;
+      unavailable.push(
+        `Timestamp matching (500 ms tolerance): ${matchedCount} of ${totalGps} GPS records matched with Radar. ` +
+        `Total: ${totalGps} GPS, ${totalRadar} Radar. Unmatched: ${unmatchedGps} GPS, ${unmatchedRadar} Radar.`,
+      );
+    }
+  } else {
+    // In independent mode, show that no timestamp matching is being performed
+    if (comparingSources) {
+      unavailable.push(
+        `Independent Trajectory Plot – No Timestamp Matching. GPS records: ${gpsRecords.length}, Radar tracks: ${radarTracks.length}. ` +
+        `All records plotted independently without time synchronization.`,
+      );
+    }
   }
 
   selectedOptions.forEach(([id]) => {
     const definition = getPlotDefinition(id);
     if (!definition) return;
-    const applicableGps = definition.timeBased ? timeAlignedGps : gpsRecords;
+    const applicableGps = definition.timeBased && plotMode === "matched" ? timeAlignedGps : gpsRecords;
     const { points, diagnostics } = makeSeriesPoints(
       definition,
       applicableGps,
@@ -928,11 +947,12 @@ export function buildSelectedPlots(
       radarUnits,
       metadata,
       mode,
+      plotMode, // Pass the plot mode to makeSeriesPoints
     );
-    if (relativeGps.length && definition.timeBased && definition.gpsValue) {
+    if (relativeGps.length && definition.timeBased && definition.gpsValue && plotMode === "matched") {
       unavailable.push(`${definition.title}: ${relativeGps.length} GPS record(s) have an invalid, undated, or ambiguous timestamp and cannot be aligned with Radar timestamps.`);
     }
-    if (diagnostics.excludedRecords) {
+    if (diagnostics.excludedRecords && plotMode === "matched") {
       unavailable.push(`${definition.title}: ${diagnostics.excludedRecords} of ${diagnostics.sourceRecords} source record(s) were excluded because required coordinates or timestamps are missing or invalid.`);
     }
     if (diagnostics.duplicateTimestamps) {
@@ -983,9 +1003,14 @@ export function buildSelectedPlots(
     const lineData = definition.timeBased
       ? makeLineChartData(points)
       : { series: [...new Set(points.map((point) => point.series))], data: [] };
+
+    const plotTitle = plotMode === "independent"
+      ? `${(hasGpsPoints && definition.gpsTitle) || definition.title} (Independent Trajectories)`
+      : (hasGpsPoints && definition.gpsTitle) || definition.title;
+
     plots.push({
       id,
-      title: (hasGpsPoints && definition.gpsTitle) || definition.title,
+      title: plotTitle,
       source: sourceNames.join(" + "),
       xAxisLabel,
       yAxisLabel,
@@ -1005,7 +1030,7 @@ export function buildSelectedPlots(
       ],
     });
   });
-  return { plots, unavailable, alignment, timestampMatching };
+  return { plots, unavailable, alignment, timestampMatching, plotMode };
 }
 
 export function calculateTrajectoryDistance(records) {

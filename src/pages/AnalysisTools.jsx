@@ -26,6 +26,8 @@ import {
   YAxis,
 } from "recharts";
 import {
+  assertSupportedGpsFile,
+  GPS_FILE_EXTENSIONS,
   getElapsedSeconds,
   getGpsTimestampMilliseconds,
   parseGpsContent,
@@ -93,6 +95,49 @@ const inputClass =
   "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 const buttonClass =
   "inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50";
+
+const emptyGpsResult = {
+  format: "",
+  formatLabel: "",
+  records: [],
+  processed: [],
+  totalCount: 0,
+  invalidCount: 0,
+  duplicateCount: 0,
+  missingParameterCount: 0,
+  errors: [],
+  warnings: [],
+  stats: null,
+  start: "",
+  end: "",
+};
+
+const showValue = (value, digits) => {
+  if (value === null || value === undefined || value === "") return "N/A";
+  return digits === undefined ? value : Number(value).toFixed(digits);
+};
+
+const gpsColumns = [
+  ["Record", (record) => record.recordNumber],
+  ["Timestamp (UTC)", (record) => record.timestamp],
+  ["Time (sec)", (record) => showValue(record.elapsedSeconds, 3)],
+  ["Latitude (deg)", (record) => showValue(record.latitude, 6)],
+  ["Longitude (deg)", (record) => showValue(record.longitude, 6)],
+  ["Height / Altitude MSL (m)", (record) => showValue(record.altitude, 1)],
+  ["Speed (knots)", (record) => showValue(record.speedKnots, 1)],
+  ["Speed (m/s)", (record) => showValue(record.speed, 2)],
+  ["Heading (deg)", (record) =>
+    `${showValue(record.heading, 1)}${record.headingSource === "CALCULATED" ? " (calc)" : ""}`],
+  ["Direction", (record) => showValue(record.direction)],
+  ["Geoid Sep. (m)", (record) => showValue(record.geoidSeparation, 1)],
+  ["Ellipsoidal Ht (m)", (record) => showValue(record.ellipsoidalHeight, 1)],
+  ["Satellites", (record) => showValue(record.satellites)],
+  ["HDOP", (record) => showValue(record.hdop)],
+  ["Fix Quality", (record) => showValue(record.fixQuality)],
+  ["Range (km)", (record) => showValue(record.rangeKm, 3)],
+  ["Azimuth (deg)", (record) => showValue(record.azimuth, 3)],
+  ["Elevation (deg)", (record) => showValue(record.elevation, 3)],
+];
 
 function Panel({ title, eyebrow, children, className = "", hideOuterBorder = false }) {
   return (
@@ -292,10 +337,10 @@ function DataTable({ records, fields, empty = "No records to display." }) {
 function FormatGuideModal({ onClose }) {
   const formats = [
     {
-      name: "NMEA (.nmea, .log, .txt)",
-      required: "Valid GGA fixes with UTC time, latitude, longitude, fix quality, and altitude. RMC date sentences are used when present.",
-      optional: "RMC date is optional; time-only fixes are accepted. Speed, course, satellite count, and HDOP are not required.",
-      units: "Coordinates use ddmm.mmmm / dddmm.mmmm with N/S/E/W; altitude unit M or F is normalized to meters; timestamps are UTC.",
+      name: "NMEA (.nmea, .nme, .txt, .log, .gps)",
+      required: "GGA, RMC or GLL sentences ($GP, $GN and other talkers) with UTC time and a valid position fix.",
+      optional: "GGA gives height, satellites and HDOP; RMC or VTG gives speed and heading. A checksum is verified when present. Missing values show as N/A.",
+      units: "Coordinates use ddmm.mmmm / dddmm.mmmm with N/S/E/W; height is MSL in meters; speed is in knots and converted to m/s; timestamps are UTC.",
       example:
         "$GPGGA,120000.00,2645.6360,N,08322.3920,E,1,08,0.9,80.0,M,0.0,M,,\n$GPRMC,120000.00,A,2645.6360,N,08322.3920,E,0.0,0.0,081226,,,A",
     },
@@ -308,16 +353,16 @@ function FormatGuideModal({ onClose }) {
         "AXXXAnalysisTool\nHFDTE081226\nB1200002645636N08322392EA0008000080\nB1200012645638N08322394EA0008200082",
     },
     {
-      name: "CSV (.csv)",
-      required: "A header row with Timestamp, Latitude, Longitude, and Altitude columns. Each data row needs all four values.",
-      optional: "Additional columns are allowed and ignored. Column names are case-insensitive.",
-      units: "Latitude/longitude are decimal degrees; altitude is meters; timestamp is ISO date-time or HH:mm:ss UTC.",
+      name: "CSV / column text (.csv, .txt, .log, .gps)",
+      required: "A header row with Timestamp/UTC/Time, Latitude/Lat and Longitude/Lon columns, separated by commas, tabs, semicolons or spaces.",
+      optional: "Altitude/Height, Speed/Velocity, Heading/Course/COG, Satellites, HDOP, Fix Quality and Track ID. Column names are case-insensitive.",
+      units: "Decimal degrees; height in meters (or ft if the header says so); speed in knots unless the header says m/s or km/h; timestamp is ISO date-time or HH:mm:ss UTC.",
       example:
         "Timestamp,Latitude,Longitude,Altitude\n2026-12-08T12:00:00Z,26.7606,83.3732,80\n2026-12-08T12:00:01Z,26.7610,83.3740,82",
     },
     {
       name: "JSON (.json)",
-      required: 'A top-level "records" array. Each record requires timestamp, latitude, longitude, and altitude.',
+      required: 'A top-level "records" array. Each record requires timestamp, latitude, and longitude.',
       optional: "Additional record properties are allowed and ignored.",
       units: "Latitude/longitude are decimal-degree numbers; altitude is meters; timestamps should be ISO 8601 UTC or HH:mm:ss.",
       example:
@@ -325,7 +370,7 @@ function FormatGuideModal({ onClose }) {
     },
     {
       name: "GPX (.gpx)",
-      required: "A well-formed GPX document containing trkpt, rtept, or wpt elements; each point requires lat, lon, ele, and time.",
+      required: "A well-formed GPX document containing trkpt, rtept, or wpt elements; each point requires lat, lon, and time.",
       optional: "Other GPX metadata and point extensions are allowed and ignored.",
       units: "Latitude/longitude are decimal degrees; elevation is meters; time is ISO 8601 UTC.",
       example:
@@ -408,7 +453,8 @@ function FormatGuideModal({ onClose }) {
           </div>
           <p className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-900">
             Coordinates must be within valid latitude/longitude ranges. Rows missing a
-            timestamp, coordinate, or altitude are excluded and counted as invalid.
+            timestamp or coordinate are excluded and counted as invalid. Missing height,
+            speed or heading is shown as N/A; range, azimuth and elevation need a height.
             Time-only logs are interpreted in UTC; records crossing midnight are
             unwrapped chronologically.
           </p>
@@ -420,21 +466,14 @@ function FormatGuideModal({ onClose }) {
 
 function AnalysisTools() {
   const [gps, setGps] = useState({
+    ...emptyGpsResult,
     file: null,
-    format: "",
-    records: [],
-    processed: [],
     reference: {
       sensorReference: "LRDE",
       latitude: "26.7606",
       longitude: "83.3732",
       altitude: "80",
     },
-    start: "",
-    end: "",
-    totalCount: 0,
-    invalidCount: 0,
-    duplicateCount: 0,
     status: "Ready",
     error: "",
   });
@@ -459,6 +498,7 @@ function AnalysisTools() {
     error: "",
     exportStatus: "",
   });
+  const [plotMode, setPlotMode] = useState("independent"); // "independent" or "matched"
   const [activePlotMode, setActivePlotMode] = useState(null);
   const [hoveredPoint, setHoveredPoint] = useState(null);
   const panGestureRef = useRef(null);
@@ -495,43 +535,60 @@ function AnalysisTools() {
       }));
     }
   }, [radar.tracks, radar.selected, radar.rangeUnit, radar.units, radar.metadata]);
-  const readGps = async (event) => {
-    const file = event.target.files?.[0];
+
+  // Re-run plot when plotMode changes
+  useEffect(() => {
+    if (activePlotMode === "GPS_RADAR_COMBINED" && plot.results.length > 0) {
+      // Trigger a re-plot with the new mode
+      runPlotMode("GPS_RADAR_COMBINED");
+    }
+  }, [plotMode]);
+
+  const loadGpsFile = async (file, { demo = false } = {}) => {
     if (!file) return;
     try {
-      const content = await file.text();
-      const parsed = parseGpsContent(file.name, content);
-      setGps((current) => ({
-        ...current,
-        file,
+      assertSupportedGpsFile(file.name, file.type);
+      const parsed = parseGpsContent(file.name, await file.text());
+      const count = parsed.records.length;
+      console.debug("[GPS] parsed", {
         format: parsed.format,
-        records: parsed.records,
-        processed: [],
-        totalCount: parsed.totalCount,
-        invalidCount: parsed.invalidCount,
-        duplicateCount: parsed.duplicateCount,
-        start: "",
-        end: "",
-        status: `Parsed ${parsed.records.length} valid records`,
-        error: parsed.records.length
-          ? ""
-          : `No valid GPS records found (${parsed.invalidCount} invalid).`,
-      }));
-      setGpsPage(0);
-    } catch (error) {
+        ...parsed.stats,
+        valid: count,
+        invalid: parsed.invalidCount,
+      });
       setGps((current) => ({
         ...current,
+        ...emptyGpsResult,
+        ...parsed,
         file,
-        format: "",
-        records: [],
-        processed: [],
-        totalCount: 0,
-        invalidCount: 0,
-        duplicateCount: 0,
+        status: count
+          ? `${demo ? "DEMO MODE: parsed" : "Parsed"} ${count} valid records`
+          : "Parse failed: no records",
+        error: count
+          ? ""
+          : `No valid GPS records: ${parsed.errors[0]?.reason || "the file contains no position fixes."}`,
+      }));
+    } catch (error) {
+      console.debug("[GPS] parse failed:", error.message);
+      setGps((current) => ({
+        ...current,
+        ...emptyGpsResult,
+        file,
         status: "Parse failed",
         error: error.message || "The selected GPS file could not be read.",
       }));
     }
+    setGpsPage(0);
+  };
+  const readGps = (event) => {
+    const file = event.target.files?.[0];
+    // Reset so that choosing the same file again re-parses it.
+    event.target.value = "";
+    loadGpsFile(file);
+  };
+  const dropGps = (event) => {
+    event.preventDefault();
+    loadGpsFile(event.dataTransfer.files?.[0]);
   };
   const extractGps = async () => {
     const failExtraction = (message) => {
@@ -615,10 +672,20 @@ function AnalysisTools() {
       })
       .map((record, index) => {
         const elapsedSeconds = getElapsedSeconds(record, datasetStart);
-        return calculateGpsParameters(
-          { ...record, recordNumber: index + 1, elapsedSeconds },
-          sensorReference,
-        );
+        const numbered = { ...record, recordNumber: index + 1, elapsedSeconds };
+        if (record.altitude === null)
+          return {
+            ...numbered,
+            east: null,
+            north: null,
+            up: null,
+            range: null,
+            rangeKm: null,
+            azimuth: null,
+            elevation: null,
+            sensorReference: sensorReference.sensorReference,
+          };
+        return calculateGpsParameters(numbered, sensorReference);
       });
     if (!processed.length) {
       setGps((current) => ({
@@ -685,23 +752,10 @@ function AnalysisTools() {
         }
         content = await response.text();
       }
-      const file = new File([content], "sample_gps.nmea", { type: "text/plain" });
-      const parsed = parseGpsContent(file.name, content);
-      setGps((current) => ({
-        ...current,
-        file,
-        format: parsed.format,
-        records: parsed.records,
-        processed: [],
-        totalCount: parsed.totalCount,
-        invalidCount: parsed.invalidCount,
-        duplicateCount: parsed.duplicateCount,
-        start: "",
-        end: "",
-        status: `DEMO MODE: parsed ${parsed.records.length} valid records`,
-        error: parsed.records.length ? "" : "GPS demo file contains no valid records.",
-      }));
-      setGpsPage(0);
+      await loadGpsFile(
+        new File([content], "sample_gps.nmea", { type: "text/plain" }),
+        { demo: true },
+      );
     } catch (error) {
       setGps((current) => ({
         ...current,
@@ -714,15 +768,8 @@ function AnalysisTools() {
     clearGpsPlotDataset();
     setGps((current) => ({
       ...current,
+      ...emptyGpsResult,
       file: null,
-      format: "",
-      records: [],
-      processed: [],
-      totalCount: 0,
-      invalidCount: 0,
-      duplicateCount: 0,
-      start: "",
-      end: "",
       status: "Ready",
       error: "",
     }));
@@ -887,6 +934,7 @@ function AnalysisTools() {
           gpsFileName: gps.file?.name,
           radarFileName: radar.file?.name,
         },
+        plotMode,
       );
       warnings.push(...generated.unavailable);
       let results = generated.plots;
@@ -1459,6 +1507,25 @@ function AnalysisTools() {
       ? getElapsedSeconds(gps.records[gps.records.length - 1], gpsDatasetStart)
       : 0;
   const gpsTableRecords = gps.processed;
+  const gpsTableColumns = gps.processed.some((record) => record.trackId)
+    ? [gpsColumns[0], ["Track ID", (record) => showValue(record.trackId)], ...gpsColumns.slice(1)]
+    : gpsColumns;
+  const gpsIssues = [...gps.errors, ...gps.warnings];
+  const nmeaStat = (name) => gps.stats?.[name] ?? "N/A";
+  const gpsStatistics = [
+    ["Detected format", gps.formatLabel],
+    ["Total lines", gps.stats?.totalLines],
+    ["NMEA sentences", nmeaStat("sentences")],
+    ["Valid GGA", nmeaStat("validGga")],
+    ["Valid RMC", nmeaStat("validRmc")],
+    ["Matched GGA/RMC", nmeaStat("matched")],
+    ["Total records", gps.totalCount],
+    ["Valid records", gps.records.length],
+    ["Invalid records", gps.invalidCount],
+    ["Duplicate records", gps.duplicateCount],
+    ["Missing parameters", gps.missingParameterCount],
+    ["Extracted records", gps.processed.length],
+  ];
   const gpsPageSize = 25;
   const gpsPageCount = Math.ceil(gpsTableRecords.length / gpsPageSize);
   const visibleGpsRecords = gpsTableRecords.slice(
@@ -1491,12 +1558,15 @@ function AnalysisTools() {
           className="section-accent-blue"
           hideOuterBorder>
           <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
-            <label className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            <label
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={dropGps}
+              className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600">
               <Upload className="h-4 w-4 shrink-0" />
-              <span className="truncate">{gps.file?.name || "Choose NMEA, IGC, CSV, JSON, or GPX file"}</span>
+              <span className="truncate">{gps.file?.name || "Choose or drop NMEA, TXT, LOG, GPS, CSV, IGC, JSON or GPX file"}</span>
               <input
                 type="file"
-                accept=".nmea,.nme,.log,.txt,.igc,.csv,.json,.gpx"
+                accept={GPS_FILE_EXTENSIONS.join(",")}
                 onChange={readGps}
                 className="hidden"
               />
@@ -1695,10 +1765,9 @@ function AnalysisTools() {
                       : "Unavailable"}
                   </b>
                 </span>
-                <span>Total records: <b>{gps.totalCount}</b></span>
-                <span>Valid records: <b>{gps.records.length}</b></span>
-                <span>Invalid records: <b>{gps.invalidCount}</b> · Duplicate records retained: <b>{gps.duplicateCount}</b></span>
-                <span>Extracted records: <b>{gps.processed.length}</b></span>
+                {gpsStatistics.map(([label, value]) => (
+                  <span key={label}>{label}: <b>{value}</b></span>
+                ))}
                 {gps.processed.length > 0 && (
                   <span className="sm:col-span-2">
                     Selected interval:{" "}
@@ -1715,30 +1784,37 @@ function AnalysisTools() {
               {gps.error}
             </p>
           )}
+          {gpsIssues.length > 0 && (
+            <details className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+              <summary className="cursor-pointer font-semibold">
+                Parsing messages: {gps.errors.length} errors, {gps.warnings.length} warnings
+              </summary>
+              <ul className="mt-2 max-h-40 space-y-1 overflow-auto">
+                {gpsIssues.slice(0, 50).map(({ line, reason }, index) => (
+                  <li key={index}>{line ? `Line ${line}: ` : ""}{reason}</li>
+                ))}
+              </ul>
+              {gpsIssues.length > 50 && <p className="mt-1">…and {gpsIssues.length - 50} more.</p>}
+            </details>
+          )}
           <div className="mt-4 overflow-hidden rounded-lg border border-slate-200">
             {gps.processed.length ? (
               <>
                 <div className="max-h-80 overflow-auto">
-                  <table className="w-full min-w-[780px] text-left text-xs">
+                  <table className="w-full whitespace-nowrap text-left text-xs">
                     <thead className="sticky top-0 bg-slate-100 text-[10px] uppercase tracking-wide text-slate-500">
                       <tr>
-                        {["Record", "Timestamp", "Time (sec)", "Latitude", "Longitude", "Altitude (m)", "Range (km)", "Azimuth (deg)", "Elevation (deg)"].map((heading) => (
+                        {gpsTableColumns.map(([heading]) => (
                           <th key={heading} className="px-3 py-2 font-semibold">{heading}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {visibleGpsRecords.map((record, index) => (
-                        <tr key={`${record.timestamp}-${index}`} className="text-slate-700">
-                          <td className="px-3 py-2">{record.recordNumber}</td>
-                          <td className="px-3 py-2">{record.timestamp}</td>
-                          <td className="px-3 py-2">{record.elapsedSeconds.toFixed(3)}</td>
-                          <td className="px-3 py-2">{record.latitude}</td>
-                          <td className="px-3 py-2">{record.longitude}</td>
-                          <td className="px-3 py-2">{record.altitude}</td>
-                          <td className="px-3 py-2">{record.rangeKm.toFixed(3)}</td>
-                          <td className="px-3 py-2">{record.azimuth.toFixed(3)}</td>
-                          <td className="px-3 py-2">{record.elevation.toFixed(3)}</td>
+                      {visibleGpsRecords.map((record) => (
+                        <tr key={record.recordNumber} className="text-slate-700">
+                          {gpsTableColumns.map(([heading, render]) => (
+                            <td key={heading} className="px-3 py-2">{render(record)}</td>
+                          ))}
                         </tr>
                       ))}
                     </tbody>
@@ -2066,6 +2142,32 @@ function AnalysisTools() {
             {savingPlots ? "Saving plots..." : "Save All Plots"}
           </button>
         </div>
+        {activePlotMode === "GPS_RADAR_COMBINED" && (
+          <div className="mt-3 flex gap-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="plotMode"
+                value="independent"
+                checked={plotMode === "independent"}
+                onChange={(e) => setPlotMode(e.target.value)}
+                className="cursor-pointer"
+              />
+              <span className="cursor-pointer">Independent Trajectories (No Timestamp Matching)</span>
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="plotMode"
+                value="matched"
+                checked={plotMode === "matched"}
+                onChange={(e) => setPlotMode(e.target.value)}
+                className="cursor-pointer"
+              />
+              <span className="cursor-pointer">Timestamp Matched (±500 ms)</span>
+            </label>
+          </div>
+        )}
         {plot.error && (
           <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
             {plot.error}

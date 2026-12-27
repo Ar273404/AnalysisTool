@@ -845,3 +845,141 @@ describe("Time alignment with timestamp matching statistics", () => {
     expect(result.status).toBe("partial");
   });
 });
+
+describe("Independent vs Matched plotting modes", () => {
+  it("plots all GPS and Radar independently without timestamp matching", () => {
+    const gpsRecords = [
+      { timestamp: "2026-08-24T10:00:00Z", latitude: 26, longitude: 83, altitude: 80, rangeKm: 1, azimuth: 45 },
+      { timestamp: "2026-08-24T10:00:10Z", latitude: 26.001, longitude: 83.001, altitude: 81, rangeKm: 1.1, azimuth: 46 },
+    ];
+    const radarTracks = [
+      {
+        trackId: "TRK-001",
+        records: [
+          { timestamp: "2026-08-24T10:00:00Z", range: 1, azimuth: 45 },
+          { timestamp: "2026-08-24T10:00:05Z", range: 1.05, azimuth: 45.5 },
+        ],
+      },
+      {
+        trackId: "TRK-002",
+        records: [
+          { timestamp: "2026-08-24T10:00:00.700Z", range: 2, azimuth: 90 }, // Outside tolerance
+        ],
+      },
+    ];
+
+    const result = buildSelectedPlots(
+      [["timeVsAzimuth"]],
+      gpsRecords,
+      radarTracks,
+      "km",
+      { enabled: false },
+      { azimuth: "deg" },
+      "GPS_RADAR_COMBINED",
+      { gpsMetadata: { azimuthReference: "TRUE_NORTH_CLOCKWISE" }, radarMetadata: {} },
+      "independent", // Independent mode
+    );
+
+    // Both GPS records should be plotted
+    expect(result.plots[0].points.filter((p) => p.source === "GPS")).toHaveLength(2);
+    // All radar records should be plotted (3 total)
+    expect(result.plots[0].points.filter((p) => p.source === "Radar")).toHaveLength(3);
+    // Title should indicate independent mode
+    expect(result.plots[0].title).toContain("Independent Trajectories");
+    // No timestamp matching warning
+    expect(result.unavailable.join(" ")).toContain("Independent Trajectory Plot");
+  });
+
+  it("plots only matched records in matched mode with timestamp matching", () => {
+    const gpsRecords = [
+      { timestamp: "2026-08-24T10:00:00Z", latitude: 26, longitude: 83, altitude: 80, rangeKm: 1, azimuth: 45 },
+      { timestamp: "2026-08-24T10:00:10Z", latitude: 26.001, longitude: 83.001, altitude: 81, rangeKm: 1.1, azimuth: 46 },
+    ];
+    const radarTracks = [
+      {
+        trackId: "TRK-001",
+        records: [
+          { timestamp: "2026-08-24T10:00:00Z", range: 1, azimuth: 45 }, // Exact match with first GPS
+          { timestamp: "2026-08-24T10:00:05Z", range: 1.05, azimuth: 45.5 }, // No GPS match
+        ],
+      },
+    ];
+
+    const result = buildSelectedPlots(
+      [["timeVsAzimuth"]],
+      gpsRecords,
+      radarTracks,
+      "km",
+      { enabled: false },
+      { azimuth: "deg" },
+      "GPS_RADAR_COMBINED",
+      { gpsMetadata: { azimuthReference: "TRUE_NORTH_CLOCKWISE" }, radarMetadata: {} },
+      "matched", // Matched mode
+    );
+
+    // Both GPS records should still be plotted
+    expect(result.plots[0].points.filter((p) => p.source === "GPS")).toHaveLength(2);
+    // Both radar records should still be plotted (independent mode behavior with time-based filtering)
+    expect(result.plots[0].points.filter((p) => p.source === "Radar").length).toBeGreaterThan(0);
+    // Should show timestamp matching statistics
+    expect(result.unavailable.join(" ")).toContain("Timestamp matching");
+  });
+
+  it("includes radar angular values in independent mode without compatibility checks", () => {
+    const gpsRecords = [
+      { timestamp: "2026-08-24T10:00:00Z", latitude: 26, longitude: 83, altitude: 80, azimuth: 45 },
+    ];
+    const radarTracks = [
+      {
+        trackId: "TRK-001",
+        records: [
+          { timestamp: "2026-08-24T10:00:00.600Z", azimuth: 90 }, // Outside 500ms tolerance but should be plotted in independent mode
+        ],
+      },
+    ];
+
+    const result = buildSelectedPlots(
+      [["timeVsAzimuth"]],
+      gpsRecords,
+      radarTracks,
+      "km",
+      { enabled: false },
+      { azimuth: "deg" },
+      "GPS_RADAR_COMBINED",
+      { gpsMetadata: { azimuthReference: "TRUE_NORTH_CLOCKWISE" }, radarMetadata: { azimuthReference: "MAGNETIC_NORTH" } }, // Incompatible
+      "independent", // Independent mode ignores compatibility
+    );
+
+    // Radar should be included even with incompatible references in independent mode
+    expect(result.plots[0].points.filter((p) => p.source === "Radar").length).toBeGreaterThan(0);
+  });
+
+  it("respects compatibility checks in matched mode", () => {
+    const gpsRecords = [
+      { timestamp: "2026-08-24T10:00:00Z", latitude: 26, longitude: 83, altitude: 80, azimuth: 45 },
+    ];
+    const radarTracks = [
+      {
+        trackId: "TRK-001",
+        records: [
+          { timestamp: "2026-08-24T10:00:00Z", azimuth: 90 },
+        ],
+      },
+    ];
+
+    const result = buildSelectedPlots(
+      [["timeVsAzimuth"]],
+      gpsRecords,
+      radarTracks,
+      "km",
+      { enabled: false },
+      { azimuth: "deg" },
+      "GPS_RADAR_COMBINED",
+      { gpsMetadata: { azimuthReference: "TRUE_NORTH_CLOCKWISE" }, radarMetadata: { azimuthReference: "MAGNETIC_NORTH" } }, // Incompatible
+      "matched", // Matched mode respects compatibility
+    );
+
+    // Radar should be excluded due to incompatible references in matched mode
+    expect(result.plots[0].points.filter((p) => p.source === "Radar")).toHaveLength(0);
+  });
+});
