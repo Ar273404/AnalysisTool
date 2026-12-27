@@ -288,7 +288,9 @@ function UtilityTool() {
         receivingDwellCount: finalStats.receivingDwellCount,
         dwells: dwellRecords,
         packetHistory: sessionHistoryRef.current,
-        historyNote: `DEMO history is limited to the latest ${historyLimitRef.current} selected-Dwell records.`,
+        packetHistoryCount: sessionHistoryRef.current.length,
+        allRecordsIncluded: true,
+        warnings: finalStats.warnings || [],
       },
       warnings: [],
     }).catch((error) => {

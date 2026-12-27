@@ -29,7 +29,307 @@ function includeCover(config) {
   return !Array.isArray(config.sections) || config.sections.includes("Cover Page");
 }
 
-async function renderPdf(outputPath, config, sections, colors) {
+function drawDiagonalAccent(doc, startX, startY, width, height, color, thickness = 20) {
+  // Draw diagonal cyan accent bars
+  doc.fillColor(`#${color}`).opacity(0.4);
+  doc.polygon([startX, startY], [startX + thickness, startY], [startX + thickness + width, startY + height], [startX + width, startY + height]);
+  doc.fill();
+  doc.opacity(1);
+}
+
+function drawRadarIllustration(doc, x, y, size, colors) {
+  // Draw radar scanning circles
+  doc.strokeColor(`#${colors.cyan}`).lineWidth(1).opacity(0.6);
+  for (let i = 0; i < 5; i++) {
+    const radius = (size / 10) * (i + 1);
+    doc.circle(x + size / 2, y + size / 2, radius).stroke();
+  }
+
+  // Draw crosshairs
+  doc.moveTo(x + size / 2, y).lineTo(x + size / 2, y + size).stroke();
+  doc.moveTo(x, y + size / 2).lineTo(x + size, y + size / 2).stroke();
+
+  // Draw radar scanning beam (cyan wedge)
+  doc.fillColor(`#${colors.cyan}`).opacity(0.3);
+  const beamSize = size / 2;
+  const angle1 = Math.PI / 4; // 45 degrees
+  const angle2 = Math.PI / 2.5; // 72 degrees
+  const centerX = x + size / 2;
+  const centerY = y + size / 2;
+
+  doc.polygon(
+    [centerX, centerY],
+    [centerX + Math.cos(angle1) * beamSize, centerY + Math.sin(angle1) * beamSize],
+    [centerX + Math.cos(angle2) * beamSize, centerY + Math.sin(angle2) * beamSize]
+  );
+  doc.fill();
+
+  // Draw tracking points (green dots)
+  doc.fillColor("#00FF00").opacity(0.8);
+  const points = [
+    [centerX + Math.cos(Math.PI / 3) * (size * 0.3), centerY + Math.sin(Math.PI / 3) * (size * 0.3)],
+    [centerX + Math.cos(Math.PI / 5) * (size * 0.25), centerY + Math.sin(Math.PI / 5) * (size * 0.25)],
+    [centerX + Math.cos(Math.PI / 2.2) * (size * 0.35), centerY + Math.sin(Math.PI / 2.2) * (size * 0.35)],
+    [centerX + Math.cos(Math.PI * 0.6) * (size * 0.2), centerY + Math.sin(Math.PI * 0.6) * (size * 0.2)],
+  ];
+  for (const [px, py] of points) {
+    doc.circle(px, py, 4).fill();
+  }
+
+  doc.opacity(1);
+}
+
+function drawImageBasedCoverPage(doc, config, pageWidth, pageHeight, colors) {
+  try {
+    // Draw background cover image
+    if (config.coverImagePath) {
+      doc.image(config.coverImagePath, 0, 0, { width: pageWidth, height: pageHeight });
+    }
+
+    // Calculate proportional positions based on typical PDF page and cover image dimensions
+    // The cover image is designed for standard A4/Letter dimensions
+    // Value fields are on the right side with the following approximate proportional positions:
+    // Field 1 (Report Title): ~x:730, y:235, w:300, h:35
+    // Field 2 (Prepared By): ~x:730, y:330, w:300, h:35
+    // Field 3 (Report Date): ~x:730, y:420, w:300, h:35
+    // Field 4 (Organization/Dept): ~x:730, y:510, w:300, h:35
+    // Field 5 (Description): ~x:730, y:595, w:300, h:100
+
+    // For a standard 8.5x11" page (612x792 points), scale the positions
+    const pageRatio = pageWidth / 612;
+
+    const fields = [
+      {
+        label: "Report Title",
+        value: config.title || "",
+        x: Math.round(730 * pageRatio),
+        y: Math.round(235 * pageRatio),
+        width: Math.round(300 * pageRatio),
+        height: Math.round(35 * pageRatio),
+        fontSize: 11,
+        maxLines: 2,
+      },
+      {
+        label: "Prepared By",
+        value: config.author || config.preparedBy || "",
+        x: Math.round(730 * pageRatio),
+        y: Math.round(330 * pageRatio),
+        width: Math.round(300 * pageRatio),
+        height: Math.round(35 * pageRatio),
+        fontSize: 10,
+        maxLines: 1,
+      },
+      {
+        label: "Report Date",
+        value: config.date || "",
+        x: Math.round(730 * pageRatio),
+        y: Math.round(420 * pageRatio),
+        width: Math.round(300 * pageRatio),
+        height: Math.round(35 * pageRatio),
+        fontSize: 10,
+        maxLines: 1,
+      },
+      {
+        label: "Organization / Department",
+        value: config.organization || "",
+        x: Math.round(730 * pageRatio),
+        y: Math.round(510 * pageRatio),
+        width: Math.round(300 * pageRatio),
+        height: Math.round(35 * pageRatio),
+        fontSize: 10,
+        maxLines: 1,
+      },
+      {
+        label: "Description (Optional)",
+        value: config.description || "",
+        x: Math.round(730 * pageRatio),
+        y: Math.round(595 * pageRatio),
+        width: Math.round(300 * pageRatio),
+        height: Math.round(100 * pageRatio),
+        fontSize: 9,
+        maxLines: 4,
+      },
+    ];
+
+    // Render text overlay for each field
+    for (const field of fields) {
+      if (!field.value) continue;
+
+      doc.font("Helvetica").fontSize(field.fontSize).fillColor("#000000").opacity(1);
+
+      // Split value into lines if needed
+      const textLines = String(field.value).split("\n");
+      let yOffset = field.y + 4;
+      let lineCount = 0;
+
+      for (const line of textLines) {
+        if (lineCount >= field.maxLines) break;
+
+        // Wrap long lines
+        const wrappedLines = lines(line, Math.floor(field.width / (field.fontSize * 0.6)));
+        for (const wrappedLine of wrappedLines) {
+          if (lineCount >= field.maxLines) break;
+
+          const textHeight = doc.heightOfString(wrappedLine, { width: field.width - 8 });
+          if (yOffset + textHeight > field.y + field.height) {
+            // Text would overflow, truncate
+            break;
+          }
+
+          doc.text(wrappedLine, field.x + 4, yOffset, {
+            width: field.width - 8,
+            align: "left",
+            height: field.height - (yOffset - field.y),
+          });
+
+          yOffset += textHeight + 2;
+          lineCount += 1;
+        }
+      }
+    }
+  } catch (error) {
+    console.warn("Error rendering image-based cover page:", error.message);
+    // Silently ignore and continue with cover page rendering
+  }
+}
+
+function drawModuleStrip(doc, y, width, colors) {
+  // Draw module feature strip with icons
+  const stripHeight = 50;
+  const modules = [
+    { label: "Radar Track\nAnalysis", icon: "⟳" },
+    { label: "GPS\nAnalysis", icon: "⊕" },
+    { label: "ADS-B\nAnalysis", icon: "✈" },
+    { label: "Utility Tool\nMonitoring", icon: "≡" },
+  ];
+
+  // Draw strip background with cyan border
+  doc.strokeColor(`#${colors.cyan}`).lineWidth(2).opacity(0.5);
+  doc.rect(60, y, width - 120, stripHeight).stroke();
+  doc.opacity(1);
+
+  const moduleWidth = (width - 120) / modules.length;
+  let currentX = 60;
+
+  for (let i = 0; i < modules.length; i++) {
+    const module = modules[i];
+
+    // Draw icon
+    doc.font("Helvetica-Bold").fontSize(16).fillColor(`#${colors.cyan}`);
+    doc.text(module.icon, currentX + 10, y + 8, { width: 30 });
+
+    // Draw label
+    doc.font("Helvetica").fontSize(8).fillColor("#FFFFFF");
+    doc.text(module.label, currentX + 45, y + 12, { width: moduleWidth - 55, align: "left" });
+
+    // Draw vertical separator (except for last module)
+    if (i < modules.length - 1) {
+      doc.strokeColor(`#${colors.cyan}`).lineWidth(1).opacity(0.5);
+      doc.moveTo(currentX + moduleWidth, y).lineTo(currentX + moduleWidth, y + stripHeight).stroke();
+    }
+
+    currentX += moduleWidth;
+  }
+}
+
+function renderTableOfContents(doc, sections, pageWidth, colors) {
+  // Renders a professional Table of Contents with dotted leaders
+  const y0 = 88;
+  const pageHeight = 792;
+  const bottom = pageHeight - 54;
+  const width = pageWidth - 108;
+  const leftMargin = 54;
+
+  // TOC heading
+  doc.font("Helvetica-Bold").fontSize(18).fillColor(`#${colors.navy}`);
+  const tocHeading = "TABLE OF CONTENTS";
+  doc.text(tocHeading, leftMargin, y0, { width });
+
+  // Underline
+  doc.strokeColor(`#${colors.cyan}`).lineWidth(2);
+  doc.moveTo(leftMargin, y0 + 28).lineTo(leftMargin + width, y0 + 28).stroke();
+
+  let y = y0 + 48;
+  const lineHeight = 20;
+  const dotSpacing = 2;
+  const pageNumberWidth = 30;
+
+  for (const section of sections) {
+    if (!section.title) continue;
+
+    const pageNum = section.pageNumber || "—";
+    const pageStr = String(pageNum);
+
+    // Get width for section title
+    doc.font("Helvetica").fontSize(10);
+    const titleWidth = doc.widthOfString(section.title.substring(0, 50));
+    const pageWidth2 = doc.widthOfString(pageStr);
+    const availableWidth = width - titleWidth - pageWidth2 - (dotSpacing * 3);
+
+    // Draw title
+    doc.fillColor(`#${colors.navy}`);
+    doc.text(section.title, leftMargin, y, { width: width - pageNumberWidth - 20 });
+
+    // Draw dotted leaders
+    const dotCount = Math.max(3, Math.floor(availableWidth / dotSpacing));
+    const dots = ".".repeat(dotCount);
+
+    doc.fillColor(`#${colors.muted}`);
+    doc.fontSize(9);
+    doc.text(dots, leftMargin + titleWidth + 5, y, { width: availableWidth });
+
+    // Draw page number (right-aligned)
+    doc.fillColor(`#${colors.navy}`);
+    doc.fontSize(10);
+    doc.text(pageStr, leftMargin + width - pageNumberWidth, y, { width: pageNumberWidth, align: "right" });
+
+    y += lineHeight;
+
+    // Check if we need a new page
+    if (y > bottom) {
+      doc.addPage();
+      y = 54;
+    }
+  }
+}
+
+function drawMetadataBox(doc, x, y, width, height, metadata, colors) {
+  // Draw metadata box with cyan border
+  doc.strokeColor(`#${colors.cyan}`).lineWidth(2);
+  doc.rect(x, y, width, height).stroke();
+
+  const padding = 12;
+  const lineHeight = 18;
+  let currentY = y + padding;
+  const iconSize = 10;
+  const labelWidth = width * 0.4;
+  const valueWidth = width * 0.5;
+
+  for (const [label, value] of metadata) {
+    if (currentY + lineHeight > y + height) break;
+
+    // Draw icon placeholder
+    doc.fillColor(`#${colors.cyan}`).opacity(0.6);
+    doc.rect(x + padding, currentY + 2, iconSize, iconSize).fill();
+
+    // Draw label
+    doc.font("Helvetica-Bold").fontSize(9).fillColor("#FFFFFF").opacity(1);
+    doc.text(label, x + padding + iconSize + 8, currentY, { width: labelWidth - iconSize - 8 });
+
+    // Draw colon
+    doc.text(":", x + padding + labelWidth - 10, currentY);
+
+    // Draw value
+    doc.font("Helvetica").fontSize(9).fillColor("#B8C9D9");
+    doc.text(String(value || "Not Available"), x + padding + labelWidth + 5, currentY, {
+      width: valueWidth - 10,
+    });
+
+    currentY += lineHeight;
+  }
+}
+
+async function renderPdf(outputPath, config, sections, colors, operations = []) {
   await new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: config.pageSize === "Letter" ? "LETTER" : "A4",
@@ -48,11 +348,15 @@ async function renderPdf(outputPath, config, sections, colors) {
       let page = 0;
       let width = 0;
       let bottom = 0;
+      let pageWidth = 0;
+      let pageHeight = 0;
       const newPage = () => {
         doc.addPage();
         page += 1;
-        width = doc.page.width - 108;
-        bottom = doc.page.height - 54;
+        pageWidth = doc.page.width;
+        pageHeight = doc.page.height;
+        width = pageWidth - 108;
+        bottom = pageHeight - 54;
         y = 54;
       };
       const ensure = (height) => {
@@ -67,56 +371,165 @@ async function renderPdf(outputPath, config, sections, colors) {
       };
       if (includeCover(config)) {
         newPage();
-        doc.rect(0, 0, doc.page.width, doc.page.height).fill(`#${colors.navy}`);
-        const independentLogos = config.includeBelLogo !== undefined || config.includeDrdoLogo !== undefined;
-        if (config.includeLogo && independentLogos && config.includeBelLogo && config.belLogoPath) {
-          doc.image(config.belLogoPath, 54, 45, { fit: [95, 55], align: "left", valign: "center" });
-        }
-        if (config.includeLogo && independentLogos && config.includeDrdoLogo && config.drdoLogoPath) {
-          doc.image(config.drdoLogoPath, doc.page.width - 149, 45, { fit: [95, 55], align: "right", valign: "center" });
-        }
-        if (config.includeLogo && !independentLogos && config.logoPath && fs.existsSync(config.logoPath)) {
-          doc.image(config.logoPath, doc.page.width - 155, 56, { fit: [95, 48], align: "right" });
-        }
-        text("ENGINEERING REPORT", 60, 130, width - 12, "Helvetica-Bold", 11, colors.cyan);
-        text(config.title, 60, 160, width - 12, "Helvetica-Bold", 30, colors.white);
-        let top = 160 + heightOf(config.title, "Helvetica-Bold", 30, width - 12) + 28;
-        let coverPage = true;
-        const coverLine = (line) => {
-          const height = heightOf(line || " ", "Helvetica", 11, width - 12) + 5;
-          if (top + height > bottom) {
-            newPage();
-            coverPage = false;
-            top = 54;
+        // If coverImagePath is configured and exists, use image-based cover page
+        if (config.coverImagePath) {
+          drawImageBasedCoverPage(doc, config, pageWidth, pageHeight, colors);
+        } else {
+          // Fallback to programmatic cover page generation
+          // 1. Draw background - Dark navy gradient effect
+          doc.rect(0, 0, pageWidth, pageHeight).fill(`#${colors.navy}`);
+
+          // 2. Draw diagonal cyan accents
+          doc.fillColor(`#${colors.cyan}`).opacity(0.15);
+          // Top-left diagonal
+          doc.polygon([0, 0], [150, 0], [0, 200]).fill();
+          // Top-right diagonal
+          doc.polygon([pageWidth, 0], [pageWidth - 150, 0], [pageWidth, 200]).fill();
+          // Bottom-left diagonal
+          doc.polygon([0, pageHeight], [150, pageHeight], [0, pageHeight - 200]).fill();
+          // Bottom-right diagonal
+          doc.polygon([pageWidth, pageHeight], [pageWidth - 150, pageHeight], [pageWidth, pageHeight - 200]).fill();
+
+          // 3. Draw top organization branding section
+          doc.opacity(1);
+          const logoSize = 50;
+          const logoY = 30;
+
+          // BEL logo (left side)
+          if (config.includeLogo && config.includeBelLogo && config.belLogoPath) {
+            try {
+              doc.image(config.belLogoPath, 50, logoY, { fit: [80, logoSize], align: "left", valign: "center" });
+            } catch (e) {
+              console.warn("BEL logo not available");
+            }
           }
-          text(line || " ", 60, top, width - 12, "Helvetica", 11, coverPage ? "D9E2EC" : colors.ink);
-          top += height;
-        };
-        for (const [label, value] of [["Prepared By", config.author], ["Organization / Department", config.organization], ["Report Date", config.date]]) {
-          if (value) lines(`${label}: ${value}`, 65).forEach(coverLine);
+
+          // BEL text branding
+          doc.font("Helvetica-Bold").fontSize(10).fillColor("#FFFFFF");
+          doc.text("BHARAT ELECTRONICS LIMITED", 145, logoY + 5, { width: 300 });
+          doc.font("Helvetica").fontSize(8).fillColor("#B8C9D9");
+          doc.text("A Govt. of India Enterprise, Ministry of Defence", 145, logoY + 18, { width: 300 });
+
+          // DRDO logo (right side)
+          if (config.includeLogo && config.includeDrdoLogo && config.drdoLogoPath) {
+            try {
+              doc.image(config.drdoLogoPath, pageWidth - 230, logoY, { fit: [80, logoSize], align: "right", valign: "center" });
+            } catch (e) {
+              console.warn("DRDO logo not available");
+            }
+          }
+
+          // DRDO text branding
+          doc.font("Helvetica-Bold").fontSize(10).fillColor("#FFFFFF");
+          doc.text("DRDO", pageWidth - 220, logoY + 5, { width: 150, align: "right" });
+          doc.font("Helvetica").fontSize(8).fillColor("#B8C9D9");
+          doc.text("Defence Research &\nDevelopment Organisation", pageWidth - 220, logoY + 15, {
+            width: 150,
+            align: "right",
+          });
+
+          // 4. Main title section (left side)
+          const leftSectionX = 50;
+          const leftSectionY = 130;
+          const leftSectionWidth = 400;
+
+          // "ENGINEERING REPORT" header with cyan color and letter spacing
+          doc.font("Helvetica-Bold").fontSize(11).fillColor(`#${colors.cyan}`);
+          const headerText = "ENGINEERING REPORT";
+          doc.text(headerText, leftSectionX, leftSectionY, {
+            width: leftSectionWidth,
+            tracking: 3,
+          });
+
+          // Main title - USE USER VALUE WITHOUT FALLBACK
+          doc.font("Helvetica-Bold").fontSize(36).fillColor("#FFFFFF");
+          const mainTitle = config.title || "Engineering Analysis Report";
+          const mainTitleHeight = doc.heightOfString(mainTitle, {
+            width: leftSectionWidth,
+          });
+          const titleY = leftSectionY + 25;
+          doc.text(mainTitle, leftSectionX, titleY, {
+            width: leftSectionWidth,
+          });
+
+          // Subtitle - positioned AFTER title height + spacing to prevent overlap
+          doc.font("Helvetica").fontSize(14).fillColor("#B8C9D9");
+          const subtitle = config.description || "Radar Monitoring and Data Analysis";
+          const subtitleY = titleY + mainTitleHeight + 10; // 10pt spacing after title
+          const subtitleHeight = doc.heightOfString(subtitle, {
+            width: leftSectionWidth,
+          });
+          doc.text(subtitle, leftSectionX, subtitleY, {
+            width: leftSectionWidth,
+          });
+
+          // Author and Organization information - positioned after subtitle + spacing
+          doc.font("Helvetica").fontSize(10).fillColor("#9AAAC9");
+          const authorOrgText = [config.author, config.organization].filter(Boolean).join(" · ");
+          const authorY = subtitleY + subtitleHeight + 8; // 8pt spacing after subtitle
+          if (authorOrgText) {
+            doc.text(authorOrgText, leftSectionX, authorY, {
+              width: leftSectionWidth,
+            });
+          }
+
+          // 5. Module feature strip
+          const stripY = leftSectionY + 130;
+          drawModuleStrip(doc, stripY, pageWidth - 100, colors);
+
+          // 6. Report metadata box
+          const metadataY = stripY + 70;
+          const metadataHeight = 180;
+
+          // Extract module list from operations
+          const moduleList = Array.isArray(operations)
+            ? [...new Set(operations.map((op) => op.module || "").filter(Boolean))]
+                .map((m) => m.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase()))
+                .join(", ")
+            : config.modules || "Not Available";
+
+          // Extract metadata from config and operations
+          const metadata = [
+            ["Report Date", config.date || new Date().toISOString().slice(0, 10)],
+            ["Report ID", `EAR-UT-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-001`],
+            ["Source Module", moduleList],
+            ["Session ID", Array.isArray(operations) && operations[0]?.sessionId ? operations[0].sessionId : "Not Available"],
+            ["Operating Mode", Array.isArray(operations) && operations[0]?.mode ? operations[0].mode : config.mode || "Not Available"],
+            ["Start Time", Array.isArray(operations) && operations[0]?.data?.startTime ? operations[0].data.startTime : config.startTime || "Not Available"],
+            ["End Time", Array.isArray(operations) && operations[0]?.data?.stopTime ? operations[0].data.stopTime : config.endTime || "Not Available"],
+            ["Total Duration", config.duration || "Not Available"],
+          ];
+
+          drawMetadataBox(doc, leftSectionX, metadataY, leftSectionWidth, metadataHeight, metadata, colors);
+
+          // 7. Radar illustration (right side)
+          const radarX = pageWidth / 2 + 50;
+          const radarY = 150;
+          const radarSize = 300;
+
+          // Draw subtle background for radar area
+          doc.fillColor("#00000000").opacity(0.1);
+          doc.rect(radarX - 20, radarY - 20, radarSize + 40, radarSize + 40).fill();
+
+          // Draw radar illustration
+          drawRadarIllustration(doc, radarX, radarY, radarSize, colors);
         }
-        if (config.description) {
-          top += 12;
-          lines(`Description: ${config.description}`, 65).forEach(coverLine);
-        }
-        y = bottom;
+
+        y = pageHeight - 54;
       }
       if (config.includeToc && sections.length) {
-        let contentsPage;
-        let top;
-        const addContentsPage = () => {
-          newPage();
-          contentsPage = { page: page - 1, items: [] };
-          contentsPages.push(contentsPage);
-          top = 88;
-        };
-        addContentsPage();
+        newPage();
+        // Build TOC entries with actual page numbers
+        const tocEntries = [];
         for (const section of sections) {
-          const height = heightOf(section.title, "Helvetica", 10, width - 48) + 8;
-          if (top + height > bottom) addContentsPage();
-          contentsPage.items.push({ section, top });
-          top += height;
+          const pageNum = references.has(section) ? references.get(section) : page;
+          tocEntries.push({
+            title: section.title,
+            pageNumber: pageNum,
+          });
         }
+        // Render professional TOC
+        renderTableOfContents(doc, tocEntries, pageWidth, colors);
         y = bottom;
       }
       const paragraph = (value) => {
@@ -135,12 +548,13 @@ async function renderPdf(outputPath, config, sections, colors) {
         ensure(1);
         const titleHeight = heightOf(wrapped.join("\n"), "Helvetica-Bold", 16, width);
         const height = titleHeight + 10;
-        ensure(height + 20);
+        ensure(height + 20); // Ensure space for heading + underline + spacing
         references.set(section, page);
         text(wrapped.join("\n"), 54, y, width, "Helvetica-Bold", 16, colors.navy);
         y += titleHeight;
+        // Add divider line
         doc.strokeColor(`#${colors.cyan}`).lineWidth(1).moveTo(54, y).lineTo(54 + width, y).stroke();
-        y += 9;
+        y += 12; // Spacing after divider
       };
       const tableRow = (label, value) => {
         const left = lines(label, 27);
@@ -158,6 +572,201 @@ async function renderPdf(outputPath, config, sections, colors) {
           y += h + 2;
         }
       };
+      const dataTable = (table) => {
+        if (!table.isDataTable || !table.columns || !table.rows) {
+          return;
+        }
+
+        const columns = table.columns;
+        const rows = table.rows;
+        const columnCount = columns.length + 1; // +1 for Sr. No.
+
+        if (columnCount === 1 || rows.length === 0) return;
+
+        // Ensure minimum spacing before table
+        ensure(12);
+
+        // Add Sr. No. to column list
+        const allColumns = [
+          { key: "srNo", label: "Sr. No." },
+          ...columns
+        ];
+
+        // Calculate base column widths based on content (for reference)
+        const baseColWidths = allColumns.map((col, idx) => {
+          if (idx === 0) return 30; // Sr. No. column
+          const headerWidth = doc.font("Helvetica-Bold").fontSize(7).widthOfString(col.label || col.key || "");
+          let maxContentWidth = headerWidth;
+          for (const row of rows.slice(0, 100)) {
+            const cellValue = row[col.key] || "—";
+            const cellWidth = doc.font("Helvetica").fontSize(6.5).widthOfString(String(cellValue).slice(0, 50));
+            maxContentWidth = Math.max(maxContentWidth, cellWidth);
+          }
+          return Math.max(headerWidth, maxContentWidth) + 6;
+        });
+
+        // Scale columns to use 100% of available width
+        const totalBaseWidth = baseColWidths.reduce((a, b) => a + b, 0);
+        const finalColWidths = baseColWidths.map((w) => (w / totalBaseWidth) * width);
+
+        // Define column groups for grouped headers
+        const columnGroups = table.columnGroups || [];
+
+        // Render title
+        doc.font("Helvetica-Bold").fontSize(11).fillColor(`#${colors.navy}`);
+        doc.text(`${table.title}`, 54, y, { width });
+        y += 16;
+
+        // Render grouped header if available
+        if (columnGroups.length > 0) {
+          const groupHeaderHeight = 18;
+          ensure(groupHeaderHeight);
+          let x = 54;
+          let colIdx = 0;
+          for (const group of columnGroups) {
+            const groupWidth = finalColWidths.slice(colIdx, colIdx + group.columns).reduce((a, b) => a + b, 0);
+            doc.rect(x, y, groupWidth, groupHeaderHeight).fill(`#${colors.navy}`);
+            text(
+              group.label,
+              x + 2,
+              y + 2,
+              groupWidth - 4,
+              "Helvetica-Bold",
+              7,
+              colors.white,
+            );
+            x += groupWidth;
+            colIdx += group.columns;
+          }
+          y += groupHeaderHeight;
+        }
+
+        // Render column headers
+        const headerHeight = columnGroups.length > 0 ? 20 : 24;
+        ensure(headerHeight);
+        let x = 54;
+        for (let i = 0; i < allColumns.length; i += 1) {
+          const bgColor = i === 0 ? "1a3a5c" : colors.navy;
+          doc.rect(x, y, finalColWidths[i], headerHeight).fill(`#${bgColor}`);
+          text(
+            String(allColumns[i].label || allColumns[i].key).slice(0, 25),
+            x + 2,
+            y + 2,
+            finalColWidths[i] - 4,
+            "Helvetica-Bold",
+            6.5,
+            colors.white,
+          );
+          x += finalColWidths[i];
+        }
+        y += headerHeight;
+
+        // Render rows
+        const rowsPerPage = 14;
+        for (let rowIdx = 0; rowIdx < rows.length; rowIdx += rowsPerPage) {
+          const rowBatch = rows.slice(rowIdx, Math.min(rowIdx + rowsPerPage, rows.length));
+          for (let batchIdx = 0; batchIdx < rowBatch.length; batchIdx += 1) {
+            const row = rowBatch[batchIdx];
+            const rowHeight = 16;
+            ensure(rowHeight);
+            x = 54;
+            const bgColor = batchIdx % 2 === 0 ? colors.soft : colors.white;
+
+            // Sr. No. column
+            doc.rect(x, y, finalColWidths[0], rowHeight).fill(`#${bgColor}`);
+            doc.strokeColor(`#${colors.line}`).lineWidth(0.5);
+            doc.rect(x, y, finalColWidths[0], rowHeight).stroke();
+            text(
+              String(rowIdx + batchIdx + 1),
+              x + 2,
+              y + 1,
+              finalColWidths[0] - 4,
+              "Helvetica",
+              6.5,
+              colors.ink,
+            );
+            x += finalColWidths[0];
+
+            // Data columns
+            for (let colIdx = 0; colIdx < columns.length; colIdx += 1) {
+              const cellValue = row[columns[colIdx].key] || "—";
+              const displayValue = String(cellValue).slice(0, 40);
+              doc.rect(x, y, finalColWidths[colIdx + 1], rowHeight).fill(`#${bgColor}`);
+              doc.strokeColor(`#${colors.line}`).lineWidth(0.5);
+              doc.rect(x, y, finalColWidths[colIdx + 1], rowHeight).stroke();
+              text(
+                displayValue,
+                x + 2,
+                y + 1,
+                finalColWidths[colIdx + 1] - 4,
+                "Helvetica",
+                6.5,
+                colors.ink,
+              );
+              x += finalColWidths[colIdx + 1];
+            }
+            y += rowHeight;
+          }
+
+          // Handle continuation
+          if (rowIdx + rowsPerPage < rows.length) {
+            y += 8;
+            newPage();
+
+            // Render title on continuation
+            doc.font("Helvetica").fontSize(9).fillColor(`#${colors.navy}`);
+            doc.text(`${table.title} (Continued)`, 54, y - 2, { width });
+            y += 14;
+
+            // Render grouped header again if needed
+            if (columnGroups.length > 0) {
+              ensure(18);
+              let x = 54;
+              let colIdx = 0;
+              for (const group of columnGroups) {
+                const groupWidth = finalColWidths.slice(colIdx, colIdx + group.columns).reduce((a, b) => a + b, 0);
+                doc.rect(x, y, groupWidth, 18).fill(`#${colors.navy}`);
+                text(group.label, x + 2, y + 2, groupWidth - 4, "Helvetica-Bold", 7, colors.white);
+                x += groupWidth;
+                colIdx += group.columns;
+              }
+              y += 18;
+            }
+
+            // Re-render headers on continuation
+            ensure(headerHeight);
+            x = 54;
+            for (let i = 0; i < allColumns.length; i += 1) {
+              const bgColor = i === 0 ? "1a3a5c" : colors.navy;
+              doc.rect(x, y, finalColWidths[i], headerHeight).fill(`#${bgColor}`);
+              text(String(allColumns[i].label || allColumns[i].key).slice(0, 25), x + 2, y + 2, finalColWidths[i] - 4, "Helvetica-Bold", 6.5, colors.white);
+              x += finalColWidths[i];
+            }
+            y += headerHeight;
+          }
+        }
+
+        // Add summary footer if present
+        if (table.summary) {
+          y += 4;
+          const summaryHeight = 20;
+          ensure(summaryHeight);
+          doc.rect(54, y, width, summaryHeight).fill(`#f0f7ff`);
+          doc.strokeColor(`#${colors.navy}`).lineWidth(1);
+          doc.rect(54, y, width, summaryHeight).stroke();
+
+          doc.font("Helvetica-Bold").fontSize(8).fillColor(`#${colors.navy}`);
+          let summaryX = 60;
+          for (const [label, value] of Object.entries(table.summary)) {
+            const text_content = `${label}: ${value}`;
+            doc.text(text_content, summaryX, y + 3, { width: 150, lineBreak: false });
+            summaryX += 160;
+          }
+          y += summaryHeight + 4;
+        }
+
+        y += 12; // Add spacing after table
+      };
       const plotSize = (plot, w, maxHeight) => {
         const scale = Math.min(w / plot.image.width, maxHeight / plot.image.height);
         return { w: plot.image.width * scale, h: plot.image.height * scale };
@@ -170,6 +779,7 @@ async function renderPdf(outputPath, config, sections, colors) {
         const descriptionHeight = description ? heightOf(description, "Helvetica", 9, width) : 0;
         const metadataHeight = heightOf(meta, "Helvetica", 8, width);
         const textHeight = titleHeight + descriptionHeight + metadataHeight + 20;
+        // Use full available width for plots (already within proper margins)
         const maxImageHeight = bottom - 54 - textHeight - 8;
         if (maxImageHeight <= 0) throw new Error(`Plot ${plot.id} description is too long to keep with its image.`);
         const image = plotSize(plot, width, maxImageHeight);
@@ -180,7 +790,9 @@ async function renderPdf(outputPath, config, sections, colors) {
         top += titleHeight + 3;
         if (description) text(description, 54, top, width, "Helvetica", 9, colors.ink);
         top += descriptionHeight + 5;
-        doc.image(plot.image.buffer, 54 + (width - image.w) / 2, top,
+        // Center plot with professional spacing
+        const plotX = 54 + (width - image.w) / 2;
+        doc.image(plot.image.buffer, plotX, top,
           { width: image.w, height: image.h });
         top += image.h + 4;
         text(meta, 54, top, width, "Helvetica", 8, colors.muted);
@@ -189,10 +801,24 @@ async function renderPdf(outputPath, config, sections, colors) {
       for (const section of sections) {
         heading(section);
         for (const value of section.paragraphs || []) paragraph(value);
-        for (const table of section.tables || []) {
-          paragraph(table.title);
-          for (const [label, value] of table.rows) tableRow(label, value);
+
+        // Render KPI table if present (Executive Summary)
+        if (section.kpiTable && Array.isArray(section.kpiTable)) {
+          y += 8;
+          for (const [label, value] of section.kpiTable) {
+            tableRow(label, value);
+          }
           y += 6;
+        }
+
+        for (const table of section.tables || []) {
+          if (table.isDataTable) {
+            dataTable(table);
+          } else {
+            paragraph(table.title);
+            for (const [label, value] of table.rows) tableRow(label, value);
+            y += 6;
+          }
         }
         for (const plot of section.plots || []) renderPlot(plot);
         y += 6;
@@ -348,6 +974,103 @@ async function renderPowerPoint(outputPath, config, sections, colors) {
       y += h + 0.02;
     }
   };
+  const dataTable = (table) => {
+    if (!table.isDataTable || !table.columns || !table.rows) {
+      return;
+    }
+
+    const columns = table.columns;
+    const rows = table.rows;
+    const columnCount = columns.length;
+    const rowsPerSlide = 8;
+
+    if (columnCount === 0 || rows.length === 0) return;
+
+    // For PPT, limit columns per table
+    const maxColumnsPerSlide = 5;
+    const columnGroups = [];
+    if (columnCount <= maxColumnsPerSlide) {
+      columnGroups.push({ columns, rows });
+    } else {
+      for (let i = 0; i < columns.length; i += maxColumnsPerSlide) {
+        columnGroups.push({
+          columns: columns.slice(i, i + maxColumnsPerSlide),
+          rows,
+        });
+      }
+    }
+
+    for (const group of columnGroups) {
+      const cols = group.columns;
+      const colWidth = 11.9 / cols.length;
+      const headerHeight = 0.3;
+      const rowHeight = 0.25;
+
+      for (let rowIdx = 0; rowIdx < rows.length; rowIdx += rowsPerSlide) {
+        ensure(headerHeight + (Math.min(rowsPerSlide, rows.length - rowIdx)) * rowHeight + 0.3);
+
+        // Add header
+        for (let colIdx = 0; colIdx < cols.length; colIdx += 1) {
+          const x = 0.7 + colIdx * colWidth;
+          slide.addShape(pptx.ShapeType.rect, {
+            x,
+            y,
+            w: colWidth,
+            h: headerHeight,
+            fill: { color: colors.navy },
+            line: { color: colors.line, width: 1 },
+          });
+          addText(
+            slide,
+            String(cols[colIdx].label || cols[colIdx].key).slice(0, 30),
+            x + 0.05,
+            y + 0.03,
+            colWidth - 0.1,
+            headerHeight - 0.06,
+            8,
+            colors.white,
+            { bold: true },
+          );
+        }
+        y += headerHeight;
+
+        // Add rows
+        const rowBatch = rows.slice(rowIdx, Math.min(rowIdx + rowsPerSlide, rows.length));
+        for (let batchIdx = 0; batchIdx < rowBatch.length; batchIdx += 1) {
+          const row = rowBatch[batchIdx];
+          for (let colIdx = 0; colIdx < cols.length; colIdx += 1) {
+            const x = 0.7 + colIdx * colWidth;
+            const bgColor = batchIdx % 2 === 0 ? colors.soft : colors.white;
+            slide.addShape(pptx.ShapeType.rect, {
+              x,
+              y,
+              w: colWidth,
+              h: rowHeight,
+              fill: { color: bgColor },
+              line: { color: colors.line, width: 1 },
+            });
+            const cellValue = row[cols[colIdx].key] || "N/A";
+            addText(
+              slide,
+              String(cellValue).slice(0, 40),
+              x + 0.05,
+              y + 0.03,
+              colWidth - 0.1,
+              rowHeight - 0.06,
+              7,
+              colors.ink,
+            );
+          }
+          y += rowHeight;
+        }
+        y += 0.08;
+
+        if (rowIdx + rowsPerSlide < rows.length) {
+          newSlide();
+        }
+      }
+    }
+  };
   const plotSize = (plot, w, maxHeight) => {
     const scale = Math.min(w / plot.image.width, maxHeight / plot.image.height);
     return { w: plot.image.width * scale, h: plot.image.height * scale };
@@ -379,9 +1102,13 @@ async function renderPowerPoint(outputPath, config, sections, colors) {
     heading(section);
     for (const value of section.paragraphs || []) paragraph(value);
     for (const table of section.tables || []) {
-      paragraph(table.title);
-      for (const [label, value] of table.rows) tableRow(label, value);
-      y += 0.08;
+      if (table.isDataTable) {
+        dataTable(table);
+      } else {
+        paragraph(table.title);
+        for (const [label, value] of table.rows) tableRow(label, value);
+        y += 0.08;
+      }
     }
     for (const plot of section.plots || []) renderPlot(plot);
     y += 0.1;

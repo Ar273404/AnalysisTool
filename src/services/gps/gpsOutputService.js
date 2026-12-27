@@ -14,6 +14,14 @@ export function gpsRecordsToTxt(records) {
     "Azimuth (deg)",
     "Elevation (deg)",
     "Sensor Reference",
+    "Speed (knots)",
+    "Speed (m/s)",
+    "Heading (deg)",
+    "Heading Source",
+    "Direction",
+    "Satellites",
+    "HDOP",
+    "Fix Quality",
   ];
   const rows = records.map((record) =>
     [
@@ -31,7 +39,17 @@ export function gpsRecordsToTxt(records) {
       record.azimuth,
       record.elevation,
       record.sensorReference,
-    ].join("\t"),
+      record.speedKnots,
+      record.speed,
+      record.heading,
+      record.headingSource,
+      record.direction,
+      record.satellites,
+      record.hdop,
+      record.fixQuality,
+    ]
+      .map((value) => value ?? "N/A")
+      .join("\t"),
   );
   return [header.join("\t"), ...rows].join("\n");
 }

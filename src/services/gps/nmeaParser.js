@@ -1,154 +1,297 @@
 import { createGpsRecord } from "../../models/GpsRecord";
 
-function coordinate(value, hemisphere, degreeDigits) {
-  if (!value || !value.trim() || !hemisphere) return null;
-  const validHemisphere =
-    degreeDigits === 2 ? /^[NS]$/i.test(hemisphere) : /^[EW]$/i.test(hemisphere);
-  if (!validHemisphere) return null;
-  const degrees = Number(value.slice(0, degreeDigits));
-  const minutes = Number(value.slice(degreeDigits));
-  if (
-    !Number.isFinite(degrees) ||
-    !Number.isFinite(minutes) ||
-    minutes < 0 ||
-    minutes >= 60
-  )
-    return null;
-  const result = degrees + minutes / 60;
-  return /[SW]/i.test(hemisphere) ? -result : result;
+const SENTENCE_START = /\$[A-Z]{2}[A-Z]{3},/g;
+const HALF_DAY_SECONDS = 12 * 3600;
+
+const isBlank = (value) => value === undefined || value.trim() === "";
+
+function optionalNumber(value) {
+  if (isBlank(value)) return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
 }
 
-function validChecksum(sentence) {
-  const separator = sentence.lastIndexOf("*");
-  if (separator < 0) return true;
-  const checksumText = sentence.slice(separator + 1).trim();
-  if (!/^[0-9A-F]{2}$/i.test(checksumText)) return false;
-  let checksum = 0;
-  for (let index = 1; index < separator; index++)
-    checksum ^= sentence.charCodeAt(index);
-  return checksum === parseInt(checksumText, 16);
-}
-
-function timeParts(value) {
-  const match = /^(\d{2})(\d{2})(\d{2})(?:\.(\d+))?$/.exec(value || "");
+function parseTime(value) {
+  const match = /^(\d{2})(\d{2})(\d{2})(\.\d+)?$/.exec((value || "").trim());
   if (!match) return null;
-  const [hours, minutes, seconds] = match.slice(1, 4).map(Number);
-  if (hours > 23 || minutes > 59 || seconds > 59) return null;
-  return `${match[1]}:${match[2]}:${match[3]}${match[4] ? `.${match[4]}` : ""}`;
+  const [, hours, minutes, seconds, fraction = ""] = match;
+  if (Number(hours) > 23 || Number(minutes) > 59 || Number(seconds) > 59) return null;
+  return {
+    text: `${hours}:${minutes}:${seconds}${fraction}`,
+    seconds:
+      Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds) + Number(`0${fraction}`),
+  };
 }
 
-function rmcDate(value) {
-  if (!/^\d{6}$/.test(value || "")) return null;
-  const day = Number(value.slice(0, 2));
-  const month = Number(value.slice(2, 4));
-  const shortYear = Number(value.slice(4, 6));
-  const year = shortYear >= 80 ? 1900 + shortYear : 2000 + shortYear;
+function parseDate(value) {
+  const match = /^(\d{2})(\d{2})(\d{2})$/.exec((value || "").trim());
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]) + (Number(match[3]) >= 80 ? 1900 : 2000);
   const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-    ? `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+    ? date.toISOString().slice(0, 10)
     : null;
 }
 
-function nextUtcDate(value) {
-  return new Date(Date.parse(`${value}T00:00:00Z`) + 86400000)
+function addDays(date, days) {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000)
     .toISOString()
     .slice(0, 10);
 }
 
-export function parseNmea(content) {
-  const ggaRecords = [];
-  const datesByTime = new Map();
-  let lastKnownDate = null;
-  let invalidCount = 0;
-  let totalCount = 0;
+function parseCoordinate(value, hemisphere, degreeDigits, name) {
+  if (isBlank(value) || isBlank(hemisphere)) return { error: `missing ${name}` };
+  const format = degreeDigits === 2 ? "DDMM.MMMM" : "DDDMM.MMMM";
+  if (!new RegExp(`^\\d{${degreeDigits + 2}}(\\.\\d+)?$`).test(value.trim()))
+    return { error: `${name} "${value}" is not in ${format} format` };
+  const letters = degreeDigits === 2 ? /^[NS]$/i : /^[EW]$/i;
+  if (!letters.test(hemisphere.trim()))
+    return { error: `invalid ${name} hemisphere "${hemisphere}"` };
+  const degrees = Number(value.slice(0, degreeDigits));
+  const minutes = Number(value.trim().slice(degreeDigits));
+  if (minutes >= 60) return { error: `${name} minutes must be below 60` };
+  const result = degrees + minutes / 60;
+  if (result > (degreeDigits === 2 ? 90 : 180))
+    return { error: `${name} ${result.toFixed(6)} is out of range` };
+  return { value: /[SW]/i.test(hemisphere) ? -result : result };
+}
 
-  for (const rawData of content.split(/\r?\n/)) {
-    const clean = rawData.trim();
-    if (!/^\$[A-Z]{2}(?:GGA|RMC),/.test(clean)) continue;
-    const fields = clean.slice(1).split("*")[0].split(",");
-    const type = fields[0].slice(-3);
+function parsePosition(fields, start) {
+  const latitude = parseCoordinate(fields[start], fields[start + 1], 2, "latitude");
+  if (latitude.error) return latitude;
+  const longitude = parseCoordinate(fields[start + 2], fields[start + 3], 3, "longitude");
+  if (longitude.error) return longitude;
+  return { latitude: latitude.value, longitude: longitude.value };
+}
 
-    if (type === "RMC") {
-      if (fields[2] === "A" && validChecksum(clean)) {
-        const time = timeParts(fields[1]);
-        const date = rmcDate(fields[9]);
-        if (time && date) {
-          lastKnownDate = date;
-          const timeKey = time.slice(0, 8);
-          datesByTime.set(
-            timeKey,
-            [...(datesByTime.get(timeKey) || []), date],
-          );
-        }
-      }
-      continue;
-    }
+function courseDegrees(value) {
+  const course = optionalNumber(value);
+  return course === null || course < 0 || course > 360 ? null : course % 360;
+}
 
-    if (type !== "GGA") continue;
-    totalCount++;
-    const time = timeParts(fields[1]);
-    const latitude = coordinate(fields[2], fields[3], 2);
-    const longitude = coordinate(fields[4], fields[5], 3);
-    const altitudeValue =
-      !fields[9] || !fields[9].trim() ? null : Number(fields[9]);
-    const altitude =
-      Number.isFinite(altitudeValue) && fields[10] === "F"
-        ? altitudeValue * 0.3048
-        : altitudeValue;
+function speedValue(value) {
+  const speed = optionalNumber(value);
+  return speed === null || speed < 0 ? null : speed;
+}
+
+const sentenceParsers = {
+  GGA(fields) {
+    if (isBlank(fields[6])) return { error: "missing fix quality" };
     const fixQuality = Number(fields[6]);
-    if (
-      !validChecksum(clean) ||
-      !time ||
-      latitude === null ||
-      longitude === null ||
-      !Number.isFinite(altitude) ||
-      !["M", "F"].includes(fields[10]) ||
-      !Number.isFinite(fixQuality) ||
-      fixQuality <= 0 ||
-      Math.abs(latitude) > 90 ||
-      Math.abs(longitude) > 180
-    ) {
-      invalidCount++;
-      continue;
-    }
-
-    ggaRecords.push({
-      time,
-      date: lastKnownDate,
-      latitude,
-      longitude,
+    if (!Number.isInteger(fixQuality) || fixQuality <= 0)
+      return { error: `no GPS fix (fix quality ${fields[6]})` };
+    const position = parsePosition(fields, 2);
+    if (position.error) return position;
+    const unit = (fields[10] || "").trim().toUpperCase();
+    let altitude = optionalNumber(fields[9]);
+    if (altitude !== null && unit === "F") altitude *= 0.3048;
+    else if (unit !== "M") altitude = null;
+    return {
+      time: fields[1],
+      ...position,
+      fixQuality,
+      satellites: optionalNumber(fields[7]),
+      hdop: optionalNumber(fields[8]),
       altitude,
-      sourceFormat: "NMEA",
-      rawData: clean,
-    });
+      geoidSeparation:
+        (fields[12] || "").trim().toUpperCase() === "M" ? optionalNumber(fields[11]) : null,
+    };
+  },
+  RMC(fields) {
+    if (fields[2] !== "A")
+      return { error: `RMC status is "${fields[2] || "empty"}", not A (valid)` };
+    if (fields[12] === "N") return { error: "RMC mode indicator is N (no fix)" };
+    const position = parsePosition(fields, 3);
+    if (position.error) return position;
+    return {
+      time: fields[1],
+      ...position,
+      date: parseDate(fields[9]),
+      speedKnots: speedValue(fields[7]),
+      course: courseDegrees(fields[8]),
+    };
+  },
+  GLL(fields) {
+    if (!isBlank(fields[6]) && fields[6] !== "A")
+      return { error: `GLL status is "${fields[6]}", not A (valid)` };
+    const position = parsePosition(fields, 1);
+    if (position.error) return position;
+    return { time: fields[5], ...position };
+  },
+  VTG(fields) {
+    if (fields[9] === "N") return { error: "VTG mode indicator is N (no fix)" };
+    const knots = speedValue(fields[5]);
+    const kmh = speedValue(fields[7]);
+    return {
+      speedKnots: knots ?? (kmh === null ? null : kmh / 1.852),
+      course: courseDegrees(fields[1]),
+    };
+  },
+};
+
+function readChecksum(sentence) {
+  const star = sentence.indexOf("*");
+  if (star < 0) return { body: sentence.slice(1), present: false };
+  const body = sentence.slice(1, star);
+  const match = /^([0-9A-Fa-f]{2})(?![0-9A-Za-z])(.*)$/.exec(sentence.slice(star + 1));
+  if (!match) return { body, present: true, error: "malformed checksum" };
+  let checksum = 0;
+  for (let index = 0; index < body.length; index++) checksum ^= body.charCodeAt(index);
+  const expected = checksum.toString(16).toUpperCase().padStart(2, "0");
+  if (expected !== match[1].toUpperCase())
+    return {
+      body,
+      present: true,
+      error: `checksum mismatch (found *${match[1].toUpperCase()}, expected *${expected})`,
+    };
+  return { body, present: true, trailing: match[2].trim() };
+}
+
+export function parseNmea(content) {
+  const lines = content.replace(/^FEFF/, "").split(/\r\n|\r|\n/);
+  if (lines[lines.length - 1] === "") lines.pop();
+  const errors = [];
+  const warnings = [];
+  const stats = {
+    totalLines: lines.length,
+    sentences: 0,
+    validGga: 0,
+    validRmc: 0,
+    validGll: 0,
+    validVtg: 0,
+    matched: 0,
+    nonNmeaLines: 0,
+    unsupportedSentences: 0,
+    sentencesWithoutChecksum: 0,
+  };
+  const epochs = [];
+  const epochsByKey = new Map();
+  let lastEpoch = null;
+  let dayIndex = 0;
+  let previousSeconds = null;
+  let totalCount = 0;
+  let duplicateCount = 0;
+
+  function epochFor(time, date) {
+    if (previousSeconds !== null) {
+      if (previousSeconds - time.seconds > HALF_DAY_SECONDS) dayIndex++;
+      else if (time.seconds - previousSeconds > HALF_DAY_SECONDS) dayIndex--;
+    }
+    previousSeconds = time.seconds;
+    const key = `${dayIndex}|${time.seconds}`;
+    let epoch = epochsByKey.get(key);
+    if (!epoch || (date && epoch.date && epoch.date !== date)) {
+      epoch = { dayIndex, time, date: null, data: {} };
+      epochsByKey.set(key, epoch);
+      epochs.push(epoch);
+    }
+    return epoch;
   }
 
-  const occurrencesByRmcTime = new Map();
-  let currentDate = null;
-  let previousSecondsOfDay = null;
-  const records = ggaRecords.map((record) => {
-    const timeKey = record.time.slice(0, 8);
-    const matchingDates = datesByTime.get(timeKey) || [];
-    const rmcOccurrence = occurrencesByRmcTime.get(timeKey) || 0;
-    occurrencesByRmcTime.set(timeKey, rmcOccurrence + 1);
-    let date = matchingDates[rmcOccurrence] || record.date || currentDate;
-    const [hours, minutes, seconds] = record.time.split(":").map(Number);
-    const secondsOfDay = hours * 3600 + minutes * 60 + seconds;
-    if (
-      currentDate &&
-      previousSecondsOfDay !== null &&
-      previousSecondsOfDay - secondsOfDay > 12 * 3600 &&
-      date === currentDate
-    )
-      date = nextUtcDate(currentDate);
-    if (date) currentDate = date;
-    previousSecondsOfDay = secondsOfDay;
-    return createGpsRecord({
-      ...record,
-      timestamp: date ? `${date}T${record.time}Z` : record.time,
+  lines.forEach((line, lineIndex) => {
+    const lineNumber = lineIndex + 1;
+    const starts = [...line.matchAll(SENTENCE_START)].map((match) => match.index);
+    if (!starts.length) {
+      if (line.trim()) stats.nonNmeaLines++;
+      return;
+    }
+    starts.forEach((start, position) => {
+      const sentence = line.slice(start, starts[position + 1] ?? line.length).trim();
+      const afterText = position === 0 && line.slice(0, start).trim() !== "";
+      const checksum = readChecksum(sentence);
+      // Text before a sentence is only trusted (log prefixes) when a checksum backs it.
+      if (afterText && !checksum.present) {
+        warnings.push({
+          line: lineNumber,
+          reason: "sentence follows other text and has no checksum; ignored",
+        });
+        return;
+      }
+      stats.sentences++;
+      const fields = checksum.body.split(",");
+      const type = fields[0].slice(-3);
+      const parser = sentenceParsers[type];
+      if (!parser) {
+        stats.unsupportedSentences++;
+        return;
+      }
+      totalCount++;
+      const reject = (reason) => {
+        errors.push({ line: lineNumber, reason: `${fields[0]}: ${reason}` });
+        if (type !== "VTG" && lastEpoch && parseTime(fields[type === "GLL" ? 5 : 1])?.seconds !== lastEpoch.time.seconds)
+          lastEpoch = null;
+      };
+      if (checksum.error) return reject(checksum.error);
+      if (!checksum.present) stats.sentencesWithoutChecksum++;
+      if (checksum.trailing)
+        warnings.push({ line: lineNumber, reason: "text after the checksum was ignored" });
+
+      const data = parser(fields);
+      if (data.error) return reject(data.error);
+
+      let epoch = lastEpoch;
+      if (type === "VTG") {
+        if (!epoch) return reject("no preceding timed sentence to attach speed and course to");
+      } else {
+        const time = parseTime(data.time);
+        if (!time) return reject(`invalid UTC time "${data.time || ""}"`);
+        epoch = epochFor(time, data.date);
+      }
+      lastEpoch = epoch;
+
+      if (epoch.data[type]) {
+        duplicateCount++;
+        if (epoch.data[type].body !== checksum.body)
+          warnings.push({
+            line: lineNumber,
+            reason: `second ${type} for ${epoch.time.text} has different values; first one kept`,
+          });
+        return;
+      }
+      epoch.data[type] = { ...data, body: checksum.body, raw: sentence };
+      if (data.date) epoch.date = data.date;
+      stats[`valid${type[0]}${type.slice(1).toLowerCase()}`]++;
     });
   });
-  return { records, invalidCount, totalCount };
+
+  // Sentences without a date take it from the nearest dated epoch.
+  let anchor = epochs.find((epoch) => epoch.date) || null;
+  const records = [];
+  for (const epoch of epochs) {
+    if (epoch.date) anchor = epoch;
+    const { GGA: gga, RMC: rmc, GLL: gll, VTG: vtg } = epoch.data;
+    if (gga && rmc) stats.matched++;
+    const position = gga || rmc || gll;
+    if (!position) continue;
+    const date = epoch.date ?? (anchor ? addDays(anchor.date, epoch.dayIndex - anchor.dayIndex) : null);
+    records.push(
+      createGpsRecord({
+        timestamp: date ? `${date}T${epoch.time.text}Z` : epoch.time.text,
+        time: epoch.time.text,
+        latitude: position.latitude,
+        longitude: position.longitude,
+        altitude: gga?.altitude,
+        geoidSeparation: gga?.geoidSeparation,
+        fixQuality: gga?.fixQuality,
+        satellites: gga?.satellites,
+        hdop: gga?.hdop,
+        speedKnots: rmc?.speedKnots ?? vtg?.speedKnots,
+        course: rmc?.course ?? vtg?.course,
+        sourceFormat: "NMEA",
+        rawData: [gga, rmc, gll, vtg].filter(Boolean).map((item) => item.raw).join("\n"),
+      }),
+    );
+  }
+
+  return {
+    records,
+    totalCount,
+    invalidCount: errors.length,
+    duplicateCount,
+    errors,
+    warnings,
+    stats,
+  };
 }

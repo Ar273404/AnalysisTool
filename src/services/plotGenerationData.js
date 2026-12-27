@@ -8,7 +8,9 @@ export function preparePlotGenerationData(rows, xField, yField, xKind, source) {
   const chronologicalAxis = xKind === "date" || /^time\s*\(sec\)$/i.test(xField);
   for (const [index, row] of rows.entries()) {
     const trackId = row["Track ID"] == null ? "" : String(row["Track ID"]).trim();
-    const series = trackId ? `Radar ${trackId}` : source === "gps" ? "GPS" : "Data";
+    const series = trackId
+      ? `${source === "gps" ? "GPS" : "Radar"} ${trackId}`
+      : source === "gps" ? "GPS" : "Data";
     if (tracked && !trackId) {
       excluded++;
       seriesState.forEach((state) => { state.gap = true; });

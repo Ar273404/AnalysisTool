@@ -43,16 +43,12 @@ const sectionOptions = [
 ];
 
 const initialForm = {
-  name: "Engineering Analysis Report",
   title: "Engineering Analysis Report",
-  type: "Engineering Summary",
   date: new Date().toISOString().slice(0, 10),
   author: "",
   organization: "",
   description: "",
   format: "pdf",
-  pageSize: "A4",
-  theme: "Navy and Cyan",
   includeLogo: true,
   includeBelLogo: true,
   includeDrdoLogo: true,
@@ -477,178 +473,198 @@ function ReportGeneration() {
         )}
 
         {activeTab === "configure" ? (
-          <div className="grid items-start gap-5 p-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.8fr)]">
+          <div>
+            <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Build Report</h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Configure report metadata, select source data, and generate professional PDF or PowerPoint documents.</p>
+            </div>
+            <div className="grid items-start gap-5 p-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.8fr)]">
             <div className="space-y-5">
-              <section className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-slate-800 dark:bg-slate-900/70">
-                <div className="mb-4 flex items-center justify-between gap-3">
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-900/60 shadow-sm">
+                <div className="mb-6 flex items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Report configuration</h2>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Choose report metadata and export settings.</p>
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Report Configuration</h2>
+                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Set report metadata and export format.</p>
                   </div>
                   <select
                     value={form.format}
                     onChange={(event) => changeForm("format", event.target.value)}
                     aria-label="Report format"
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-cyan-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
                     <option value="pdf">PDF</option>
                     <option value="pptx">PowerPoint</option>
                   </select>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {[
-                    ["name", "Report name", "text"],
-                    ["title", "Report title", "text"],
-                    ["author", "Prepared by", "text"],
-                    ["organization", "Organization / Department", "text"],
-                  ].map(([key, label, type]) => (
-                    <label key={key} className="space-y-1">
-                      <span className="text-xs font-medium text-slate-700 dark:text-slate-300">{label}</span>
-                      <input
-                        type={type}
-                        value={form[key]}
-                        onChange={(event) => changeForm(key, event.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                      />
-                    </label>
-                  ))}
-                  <label className="space-y-1">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Report type</span>
-                    <select value={form.type} onChange={(event) => changeForm("type", event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
-                      <option>Engineering Summary</option>
-                      <option>Performance Review</option>
-                      <option>Signal Analysis</option>
-                      <option>Validation Report</option>
-                    </select>
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <label className="space-y-2">
+                    <span className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Report Title</span>
+                    <input
+                      type="text"
+                      value={form.title}
+                      onChange={(event) => changeForm("title", event.target.value)}
+                      placeholder="Enter report title"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                    />
                   </label>
-                  <label className="space-y-1">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Report date</span>
-                    <input type="date" value={form.date} onChange={(event) => changeForm("date", event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
+                  <label className="space-y-2">
+                    <span className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Prepared By</span>
+                    <input
+                      type="text"
+                      value={form.author}
+                      onChange={(event) => changeForm("author", event.target.value)}
+                      placeholder="Engineer or analyst name"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                    />
                   </label>
-                  <label className="space-y-1">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Page / slide size</span>
-                    <select value={form.pageSize} onChange={(event) => changeForm("pageSize", event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
-                      <option value="A4">A4 / 16:9 widescreen</option>
-                      <option value="Letter">Letter / 16:9 widescreen</option>
-                    </select>
+                  <label className="space-y-2">
+                    <span className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Report Date</span>
+                    <input
+                      type="date"
+                      value={form.date}
+                      onChange={(event) => changeForm("date", event.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                    />
                   </label>
-                  <label className="space-y-1">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Theme</span>
-                    <select value={form.theme} onChange={(event) => changeForm("theme", event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
-                      <option>Navy and Cyan</option>
-                      <option>Blue Technical</option>
-                      <option>Monochrome</option>
-                    </select>
+                  <label className="space-y-2">
+                    <span className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Organization / Department</span>
+                    <input
+                      type="text"
+                      value={form.organization}
+                      onChange={(event) => changeForm("organization", event.target.value)}
+                      placeholder="Organization name"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                    />
                   </label>
-                  <label className="space-y-1 sm:col-span-2">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Description</span>
-                    <textarea value={form.description} onChange={(event) => changeForm("description", event.target.value)} rows={3} className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
+                  <label className="space-y-2 sm:col-span-2">
+                    <span className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Description (Optional)</span>
+                    <textarea
+                      value={form.description}
+                      onChange={(event) => changeForm("description", event.target.value)}
+                      placeholder="Add any additional details about this report..."
+                      rows={3}
+                      className="w-full resize-y rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                    />
                   </label>
                 </div>
-                <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
-                  {[
-                    ["includeLogo", "Include logo"],
-                    ["includeToc", "Table of contents"],
-                    ["includeExecutiveSummary", "Executive summary"],
-                  ].map(([key, label]) => (
-                    <label key={key} className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-                      <input type="checkbox" checked={form[key]} onChange={(event) => changeForm(key, event.target.checked)} className="h-4 w-4 accent-cyan-600" />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-                {form.includeLogo && (
-                  <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
-                    {[["includeBelLogo", "BEL logo"], ["includeDrdoLogo", "DRDO logo"]].map(([key, label]) => (
-                      <label key={key} className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-                        <input type="checkbox" checked={form[key]} onChange={(event) => changeForm(key, event.target.checked)} className="h-4 w-4 accent-cyan-600" />
-                        {label}
+                <div className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-700">
+                  <h3 className="mb-4 text-sm font-semibold text-slate-900 dark:text-white">Report Options</h3>
+                  <div className="space-y-3">
+                    {[
+                      ["includeToc", "Include Table of Contents"],
+                      ["includeExecutiveSummary", "Include Executive Summary"],
+                      ["includeLogo", "Include Logo"],
+                    ].map(([key, label]) => (
+                      <label key={key} className="flex items-center gap-3 rounded-lg border border-transparent p-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form[key]}
+                          onChange={(event) => changeForm(key, event.target.checked)}
+                          className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500 dark:border-slate-600"
+                        />
+                        <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{label}</span>
                       </label>
                     ))}
-                    <p className="w-full text-xs text-slate-500">BEL and DRDO project logos are used by default. Local paths can be overridden in the report configuration environment.</p>
                   </div>
-                )}
+                  {form.includeLogo && (
+                    <div className="mt-4 pl-7 space-y-3 border-l-2 border-cyan-200 dark:border-cyan-800">
+                      {[
+                        ["includeBelLogo", "BEL Logo"],
+                        ["includeDrdoLogo", "DRDO Logo"]
+                      ].map(([key, label]) => (
+                        <label key={key} className="flex items-center gap-3 rounded-lg border border-transparent p-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={form[key]}
+                            onChange={(event) => changeForm(key, event.target.checked)}
+                            className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500 dark:border-slate-600"
+                          />
+                          <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{label}</span>
+                        </label>
+                      ))}
+                      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Default BEL and DRDO logos are used. Local paths can be overridden in environment configuration.</p>
+                    </div>
+                  )}
+                </div>
               </section>
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/60">
-                <div className="mb-4">
-                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Choose source modules</h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Only selected saved operations are included. No sample data is inserted.</p>
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-900/60 shadow-sm">
+                <div className="mb-6">
+                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Source Modules</h2>
+                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Select modules to include. Only operations from selected modules will be available for inclusion in your report.</p>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-3">
                   {modules.map((module) => {
                     const checked = selectedModules.includes(module.id);
                     const count = operations.filter((operation) => operation.module === module.id).length;
                     return (
-                      <label key={module.id} className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 transition-colors ${
+                      <label key={module.id} className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border-2 p-4 transition-all ${
                         checked
-                          ? "border-cyan-400 bg-cyan-50 dark:border-cyan-800 dark:bg-cyan-950/30"
-                          : "border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-950"
+                          ? "border-cyan-400 bg-cyan-50 dark:border-cyan-500 dark:bg-cyan-950/30"
+                          : "border-slate-200 bg-white hover:border-cyan-200 dark:border-slate-700 dark:bg-slate-900/40 dark:hover:border-slate-600"
                       }`}>
-                        <span className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
-                          <input type="checkbox" checked={checked} onChange={() => toggleModule(module.id)} className="h-4 w-4 accent-cyan-600" />
+                        <span className="flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                          <input type="checkbox" checked={checked} onChange={() => toggleModule(module.id)} className="h-4 w-4 rounded accent-cyan-600 dark:accent-cyan-500" />
                           {module.label}
                         </span>
-                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{count}</span>
+                        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                          checked
+                            ? "bg-cyan-200 text-cyan-800 dark:bg-cyan-800 dark:text-cyan-100"
+                            : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                        }`}>{count}</span>
                       </label>
                     );
                   })}
                 </div>
               </section>
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/60">
-                <div className="mb-4 flex items-center justify-between">
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-900/60 shadow-sm">
+                <div className="mb-6 flex items-center justify-between">
                   <div>
-                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Saved sessions and operations</h2>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Select an entire session or individual output records.</p>
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Saved Sessions and Operations</h2>
+                    <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Select an entire session or individual operations to include in your report.</p>
                   </div>
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{selectedOperations.length} selected</span>
+                  <span className="rounded-full bg-cyan-100 px-4 py-2 text-sm font-semibold text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200">{selectedOperations.length} selected</span>
                 </div>
                 {!loading && operations.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">No operations available in the current session. Start a new analysis to generate report data.</div>
+                  <div className="rounded-xl border-2 border-dashed border-slate-300 py-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">No operations available. Start a new analysis to generate report data.</div>
                 ) : !selectedModules.length ? (
-                  <div className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">Select one or more modules to browse available saved operations.</div>
+                  <div className="rounded-xl border-2 border-dashed border-slate-300 py-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">Select one or more modules above to browse available operations.</div>
                 ) : loading ? (
-                  <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500"><LoaderCircle className="h-4 w-4 animate-spin" /> Loading workspace data…</div>
+                  <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500"><LoaderCircle className="h-4 w-4 animate-spin" /> Loading operations…</div>
                 ) : !visibleOperations.length ? (
-                  <div className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">No saved operations are available for the selected modules yet.</div>
+                  <div className="rounded-xl border-2 border-dashed border-slate-300 py-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">No saved operations available for the selected modules.</div>
                 ) : (
-                  <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
+                  <div className="max-h-[500px] space-y-3 overflow-y-auto pr-2">
                     {Object.entries(groupedOperations).map(([sessionId, sessionOperations]) => {
                       const allChecked = sessionOperations.every((operation) => selectedOperations.includes(operation.id));
                       return (
-                        <details key={sessionId} open className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
-                          <summary className="flex cursor-pointer list-none items-center gap-3 bg-slate-50 px-3 py-3 dark:bg-slate-800/70">
-                            <input type="checkbox" checked={allChecked} onChange={(event) => selectSession(sessionOperations, event.target.checked)} onClick={(event) => event.stopPropagation()} className="h-4 w-4 accent-cyan-600" aria-label={`Select all operations in ${sessionId}`} />
-                            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{sessionId}</span>
+                        <details key={sessionId} open className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+                          <summary className="flex cursor-pointer list-none items-center gap-3 bg-slate-50 px-4 py-3 hover:bg-slate-100 dark:bg-slate-800/60 dark:hover:bg-slate-800">
+                            <input type="checkbox" checked={allChecked} onChange={(event) => selectSession(sessionOperations, event.target.checked)} onClick={(event) => event.stopPropagation()} className="h-4 w-4 accent-cyan-600" aria-label={`Select all in ${sessionId}`} />
+                            <span className="min-w-0 flex-1 truncate font-semibold text-slate-800 dark:text-slate-100">{sessionId}</span>
                             <span className="text-xs text-slate-500 dark:text-slate-400">{sessionOperations.length} operations</span>
-                            <ChevronDown className="h-4 w-4 text-slate-400" />
+                            <ChevronDown className="h-4 w-4 text-slate-400 dark:text-slate-500" />
                           </summary>
-                          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                          <div className="divide-y divide-slate-100 bg-white dark:divide-slate-800 dark:bg-slate-950/40">
                             {sessionOperations.map((operation) => (
-                              <div key={operation.id} className="px-3 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                              <div key={operation.id} className="px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50">
                                 <label className="flex cursor-pointer items-start gap-3">
                                   <input type="checkbox" checked={selectedOperations.includes(operation.id)} onChange={() => toggleOperation(operation.id)} className="mt-1 h-4 w-4 accent-cyan-600" />
                                   <span className="min-w-0 flex-1">
-                                  <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-100">
-                                    {operation.operation}
-                                    {operation.mode === "DEMO" && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">DEMO</span>}
-                                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{moduleLabel(operation.module)}</span>
-                                  </span>
-                                  <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{operation.description || operation.inputFiles?.join(", ") || "Saved output"} · {formatDate(operation.createdAt)}</span>
-                                  {operation.recording && (
-                                    <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-                                      {operation.recording.channel} · {operation.recording.packetCount} packets · {formatBytes(operation.recording.totalBytes)}
+                                    <span className="flex flex-wrap items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
+                                      {operation.operation}
+                                      {operation.mode === "DEMO" && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">DEMO</span>}
+                                      <span className="rounded-full bg-cyan-100 px-2 py-0.5 text-[10px] font-medium text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200">{moduleLabel(operation.module)}</span>
                                     </span>
-                                  )}
-                                  {operation.warnings?.length > 0 && <span className="mt-1 block text-xs text-amber-700 dark:text-amber-300">{operation.warnings.join(" ")}</span>}
-                                  {operation.plotCount > 0 && <span className="mt-1 block text-xs text-cyan-700 dark:text-cyan-300">{operation.plotCount} plot(s): {(operation.plots || []).map((plot) => plot.title).join(", ")}</span>}
+                                    <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{operation.description || operation.inputFiles?.join(", ") || "Saved output"}</span>
+                                    <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">{formatDate(operation.createdAt)}</span>
                                   </span>
                                 </label>
                                 {selectedOperations.includes(operation.id) && (operation.plots || []).map((plot) => (
-                                  <div key={plot.id} className="ml-7 mt-3 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
-                                    <label className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
+                                  <div key={plot.id} className="ml-7 mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-700 dark:bg-slate-900/60">
+                                    <label className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
                                       <input type="checkbox" checked={(plotSelections[operation.id] || []).includes(plot.id)} onChange={() => togglePlot(operation.id, plot.id)} className="accent-cyan-600" />
-                                      {plot.title} <span className="font-normal text-slate-500">({plot.id})</span>
+                                      {plot.title}
                                     </label>
                                     {plot.imageError && <p className="mt-2 text-amber-700 dark:text-amber-300">{plot.imageError}</p>}
                                   </div>
@@ -709,16 +725,28 @@ function ReportGeneration() {
                 )}
               </section>
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/60">
-                <div className="mb-3">
-                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Report sections</h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">The report includes only relevant selected data and enabled sections.</p>
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-900/60 shadow-sm">
+                <div className="mb-6">
+                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Report Sections</h2>
+                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Select which sections to include in your report. Only applicable sections are available for the selected modules.</p>
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {sectionOptions.map((section) => (
-                    <label key={section} className={`flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-300 ${!applicableSections.includes(section) ? "opacity-50" : ""}`}>
-                      <input type="checkbox" checked={selectedSections.includes(section)} disabled={!applicableSections.includes(section)} onChange={() => toggleSection(section)} className="h-3.5 w-3.5 accent-cyan-600" />
-                      {section}
+                    <label key={section} className={`flex items-center gap-3 rounded-lg border px-4 py-3 transition-colors cursor-pointer ${
+                      !applicableSections.includes(section)
+                        ? "opacity-50 border-slate-200 bg-slate-50 cursor-not-allowed dark:border-slate-700 dark:bg-slate-900/40"
+                        : selectedSections.includes(section)
+                        ? "border-cyan-300 bg-cyan-50 dark:border-cyan-900/50 dark:bg-cyan-950/30"
+                        : "border-slate-200 hover:border-cyan-200 dark:border-slate-700 dark:hover:border-slate-600"
+                    }`}>
+                      <input
+                        type="checkbox"
+                        checked={selectedSections.includes(section)}
+                        disabled={!applicableSections.includes(section)}
+                        onChange={() => toggleSection(section)}
+                        className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500 dark:border-slate-600 dark:accent-cyan-500"
+                      />
+                      <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{section}</span>
                     </label>
                   ))}
                 </div>
@@ -726,14 +754,20 @@ function ReportGeneration() {
             </div>
 
             <aside className="lg:sticky lg:top-4">
-              <section aria-label="Report Summary" className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-slate-800 dark:bg-slate-900/60">
-                <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Report Summary</h2>
-                <p className="mt-1 break-words text-sm font-semibold text-cyan-800 dark:text-cyan-300">{form.title || "Untitled report"}</p>
-                <dl className="mt-4 space-y-2 text-sm">
+              <section aria-label="Report Summary" className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-900/60 shadow-sm">
+                <div className="mb-5 flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300">
+                    <FileText className="h-5 w-5" />
+                  </div>
+                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Report Summary</h2>
+                </div>
+                <div className="mb-4 rounded-lg border border-cyan-200 bg-cyan-50 p-3 dark:border-cyan-900/40 dark:bg-cyan-950/20">
+                  <p className="text-sm font-semibold text-cyan-900 dark:text-cyan-200 break-words">{form.title || "Untitled report"}</p>
+                </div>
+                <dl className="space-y-3 text-sm">
                   {[
                     ["Prepared by", form.author || "Not specified"],
                     ["Organization / Department", form.organization || "Not specified"],
-                    ["Report type", form.type],
                     ["Report date", form.date || "Not specified"],
                     ["Source modules", selectedModules.map(moduleLabel).join(", ") || "None selected"],
                     ["Selected operations", selectedOperationRecords.length],
@@ -744,37 +778,41 @@ function ReportGeneration() {
                       : selectedOperationRecords.length ? "Unavailable" : "0"],
                     ["Selected output sections", selectedSections.filter((section) => applicableSections.includes(section) && (section !== "Executive Summary" || form.includeExecutiveSummary)).join(", ") || "None selected"],
                   ].map(([label, value]) => (
-                    <div key={label} className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-2">
-                      <dt className="text-slate-500 dark:text-slate-400">{label}</dt>
-                      <dd className="break-words font-medium text-slate-800 dark:text-slate-100">{value}</dd>
+                    <div key={label} className="flex justify-between gap-3 border-b border-slate-100 pb-2 last:border-0 dark:border-slate-700">
+                      <dt className="text-slate-500 dark:text-slate-400 font-medium">{label}</dt>
+                      <dd className="break-words font-semibold text-slate-800 dark:text-slate-200 text-right max-w-xs">{value}</dd>
                     </div>
                   ))}
                 </dl>
-                {selectedPlotRecords.length > 0 && <p className="mt-2 text-xs text-slate-500">Track and record counts describe selected plots only. Record counts may overlap.</p>}
-                <div className="mt-4 border-t border-slate-200 pt-3 text-xs leading-5 text-slate-600 dark:border-slate-700 dark:text-slate-300">
-                  <p className="font-semibold">Data provenance</p>
-                  <p className="break-words">{sourceFiles.length ? `Source files: ${sourceFiles.join(", ")}` : "No source files listed for the selected operations."}</p>
-                  <p>{selectedOperationRecords.some((operation) => operation.mode === "DEMO") ? "Includes DEMO data. " : ""}Selected saved outputs are stored locally.</p>
+                {selectedPlotRecords.length > 0 && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400 italic">Track and record counts describe selected plots only. Record counts may overlap.</p>}
+                <div className="mt-5 border-t border-slate-200 pt-4 text-xs leading-5 text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                  <p className="font-semibold text-slate-900 dark:text-white">Data Provenance</p>
+                  <p className="mt-1 break-words">{sourceFiles.length ? `Source files: ${sourceFiles.join(", ")}` : "No source files listed for the selected operations."}</p>
+                  <p className="mt-1">{selectedOperationRecords.some((operation) => operation.mode === "DEMO") ? "Includes DEMO data. " : ""}Selected saved outputs are stored locally.</p>
                 </div>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <button type="button" onClick={handleReset} disabled={busy} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300">
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <button type="button" onClick={handleReset} disabled={busy} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors">
                     <Trash2 className="h-4 w-4" /> Clear
                   </button>
-                  <button type="button" onClick={handleGenerate} disabled={busy || !selectedOperations.length} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
+                  <button type="button" onClick={handleGenerate} disabled={busy || !selectedOperations.length} className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-cyan-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-cyan-700 dark:hover:bg-cyan-800 transition-colors">
                     {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : form.format === "pptx" ? <Presentation className="h-4 w-4" /> : <Download className="h-4 w-4" />}
                     Generate {form.format === "pptx" ? "PowerPoint" : "PDF"}
                   </button>
                 </div>
                 {lastReport?.status === "completed" && (
-                  <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+                  <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-200">
                     <p className="font-semibold">Most recently generated report</p>
-                    <p className="mt-1 break-all">{lastReport.outputName}</p>
-                    <p className="break-all">Location relative to report workspace: {lastReport.location}</p>
-                    <button type="button" onClick={() => openReport(lastReport).catch((requestError) => setError(requestError.message))} className="mt-2 rounded-lg bg-emerald-700 px-3 py-2 font-semibold text-white hover:bg-emerald-800">Open Report</button>
+                    <p className="mt-2 break-all text-sm">{lastReport.outputName}</p>
+                    <p className="mt-1 text-xs break-all">Location: {lastReport.location}</p>
+                    <div className="mt-3 flex gap-2">
+                      <button type="button" onClick={() => openReport(lastReport).catch((requestError) => setError(requestError.message))} className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 text-xs dark:bg-emerald-700 dark:hover:bg-emerald-800">{lastReport.format === "pptx" ? "Open Presentation" : "Open Report"}</button>
+                      <button type="button" onClick={() => setHistoryDetails(null)} className="rounded-lg bg-slate-200 px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-300 text-xs dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600">Dismiss</button>
+                    </div>
                   </div>
                 )}
               </section>
             </aside>
+            </div>
           </div>
         ) : (
           <section className="p-5">

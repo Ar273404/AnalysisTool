@@ -1,23 +1,26 @@
+import { hasDelimitedGpsHeader } from "./gps/structuredGpsParser";
+
+export function isBinaryContent(content) {
+  const sample = content.slice(0, 20000);
+  if (sample.includes("\u0000") || /^(%PDF|PK\u0003\u0004|\u0089PNG|�)/.test(sample))
+    return true;
+  const unreadable = sample.match(/[\u0001-\u0008\u000E-\u001A\u001C-\u001F�]/g);
+  return Boolean(unreadable && unreadable.length > sample.length * 0.05);
+}
+
 export function detectGpsFormat(fileName, content) {
-  const sample = content.trim().slice(0, 20000);
+  const sample = content.replace(/^﻿/, "").trim().slice(0, 20000);
   if (!sample) return "UNKNOWN";
-  if (/^\$[A-Z]{2}(?:GGA|RMC),/m.test(sample))
-    return "NMEA";
   if (/^B\d{6}\d{7}[NS]\d{8}[EW][AV]/m.test(sample) && /^HFDTE\d{6}/m.test(sample))
     return "IGC";
-  if (/^\s*</.test(sample) && /<gpx\b/i.test(sample)) return "GPX";
-  try {
-    const data = JSON.parse(content);
-    if (Array.isArray(data?.records)) return "JSON";
-  } catch {
-    if (/^[\[{]/.test(sample)) return "JSON";
-  }
-  const firstLine = sample.split(/\r?\n/, 1)[0].replace(/^\uFEFF/, "");
+  if (/^</.test(sample) && /<gpx\b/i.test(sample)) return "GPX";
+  if (/^[\[{]/.test(sample)) return "JSON";
+  // A column header wins over NMEA, because tables may quote raw sentences in a column.
+  if (hasDelimitedGpsHeader(content)) return "CSV";
   if (
-    /^(?:"?timestamp"?|"?date"?\s*"?timestamp"?),/i.test(firstLine) ||
-    /(?:^|,)\s*"?latitude"?\s*(?:,|$)/i.test(firstLine) &&
-      /(?:^|,)\s*"?longitude"?\s*(?:,|$)/i.test(firstLine)
+    /^[ \t]*\$[A-Z]{2}(?:GGA|RMC|GLL|VTG),/m.test(content.replace(/^﻿/, "")) ||
+    /\$[A-Z]{2}(?:GGA|RMC|GLL|VTG),[^\r\n$]*\*[0-9A-Fa-f]{2}/.test(content)
   )
-    return "CSV";
+    return "NMEA";
   return "UNKNOWN";
 }

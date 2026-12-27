@@ -126,9 +126,18 @@ function flattenRows(value, prefix = "") {
 function operationRows(operation) {
   const details = {};
   if (operation.inputFiles?.length) details["Input files"] = operation.inputFiles;
-  if (operation.configuration && Object.keys(operation.configuration).length) {
-    details.Configuration = operation.configuration;
+
+  // Use human-readable configuration instead of raw config
+  const readableConfig = getHumanReadableConfig(operation);
+  if (readableConfig.length > 0) {
+    // Convert array of [key, value] pairs back to object for proper flattening
+    const configObj = {};
+    for (const [key, value] of readableConfig) {
+      configObj[key] = value;
+    }
+    details["Configuration"] = configObj;
   }
+
   if (operation.warnings?.length) details.Warnings = operation.warnings;
   details.Data = operationDataForReport(operation);
   return flattenRows(details);
@@ -136,6 +145,20 @@ function operationRows(operation) {
 
 function operationDataForReport(operation) {
   const data = operation.data;
+
+  // Handle utility-tool operations specially - preserve complete data
+  if (operation.module === "utility-tool") {
+    return {
+      startTime: data.startTime,
+      stopTime: data.stopTime,
+      packetCount: data.packetCount,
+      dwellCount: Array.isArray(data.dwells) ? data.dwells.length : 0,
+      packetHistoryCount: Array.isArray(data.packetHistory) ? data.packetHistory.length : 0,
+      allRecordsIncluded: data.allRecordsIncluded === true ? "Yes" : "No",
+      mode: operation.mode,
+    };
+  }
+
   if (!Array.isArray(data?.plots)) return data;
   const { plots, sourceData, ...otherData } = data;
   return {
@@ -194,6 +217,383 @@ function resultSectionsSelected(sections) {
   ].includes(section));
 }
 
+function extractDwellMonitoringDetails(operation) {
+  if (operation.module !== "utility-tool" || !operation.data) {
+    return null;
+  }
+
+  const data = operation.data;
+  const packetHistory = Array.isArray(data.packetHistory) ? data.packetHistory : [];
+
+  if (packetHistory.length === 0) {
+    return null;
+  }
+
+  // Extract all unique columns from packet history
+  const columnKeys = new Set();
+  for (const record of packetHistory) {
+    if (typeof record === "object" && record !== null) {
+      Object.keys(record).forEach((key) => columnKeys.add(key));
+    }
+  }
+
+  // Define column order
+  const preferredOrder = [
+    "timestamp",
+    "dwellId",
+    "dwellName",
+    "dwellType",
+    "dwellRequestId",
+    "playStatus",
+    "positionNo",
+    "fenceNo",
+    "sectorNo",
+    "azimuth",
+    "elevation",
+    "releaseTime",
+    "deadline",
+    "duration",
+    "sir",
+    "stmExecTime",
+    "opFreq",
+    "pulses",
+    "fillPulses",
+    "prt",
+    "pulseWidth",
+    "rangeCells",
+  ];
+
+  const orderedKeys = preferredOrder.filter((key) => columnKeys.has(key));
+  for (const key of Array.from(columnKeys)) {
+    if (!orderedKeys.includes(key)) {
+      orderedKeys.push(key);
+    }
+  }
+
+  // Create column metadata
+  const columns = orderedKeys.map((key) => ({
+    key,
+    label: formatColumnLabel(key),
+  }));
+
+  // Create table data - optimize for 2 big, professional tables
+  const tableChunks = [];
+
+  // Define 2-part split: 12 core params + remaining params
+  const corePart1 = [
+    "timestamp",       // Received
+    "dwellId",         // Dwell ID
+    "dwellName",       // Dwell Name
+    "dwellType",       // Dwell Type
+    "dwellRequestId",  // Dwell Request ID
+    "playStatus",      // Play Status
+    "positionNo",      // Position No.
+    "fenceNo",         // Fence No.
+    "sectorNo",        // Sector No.
+    "azimuth",         // Azimuth
+    "elevation",       // Elevation
+    "releaseTime",     // Release Time
+  ];
+
+  const part2Start = [
+    "deadline",        // Deadline
+    "duration",        // Duration
+    "sir",             // SIR
+    "stmExecTime",     // STM Exec Time
+    "opFreq",          // Op Frequency
+    "pulses",          // Pulses
+    "fillPulses",      // Fill Pulses
+    "prt",             // PRT
+    "pulseWidth",      // Pulse Width
+    "rangeCells",      // Range Cells
+  ];
+
+  // Filter to only columns that exist
+  const part1Keys = corePart1.filter((k) => columns.some((c) => c.key === k));
+  const part2Keys = part2Start.filter((k) => columns.some((c) => c.key === k));
+
+  // Add any remaining columns to part 2
+  const usedKeys = new Set([...part1Keys, ...part2Keys]);
+  for (const col of columns) {
+    if (!usedKeys.has(col.key)) {
+      part2Keys.push(col.key);
+    }
+  }
+
+  // Part 1: Core Identification and Position (12 columns)
+  const part1Columns = columns.filter((c) => part1Keys.includes(c.key));
+  tableChunks.push({
+    title: "PRI Agility Monitoring – Parameters (Part 1 of 2)",
+    columns: part1Columns,
+    rows: packetHistory.map((record, idx) => {
+      const row = { srNo: idx + 1 };
+      for (const col of part1Columns) {
+        row[col.key] = formatCellValue(record[col.key], col.key);
+      }
+      return row;
+    }),
+    columnGroups: [
+      { label: "Dwell Information", columns: 4 },    // Received, Dwell ID, Dwell Name, Dwell Type
+      { label: "Status", columns: 1 },               // Request ID
+      { label: "Identification", columns: 1 },       // Play Status
+      { label: "Positioning", columns: 3 },          // Position No., Fence No., Sector No.
+      { label: "Angular (°)", columns: 2 },          // Azimuth, Elevation
+      { label: "Timing Parameters", columns: 1 },    // Release Time
+    ],
+    summary: {
+      "Total Dwells": packetHistory.length,
+      "Played": packetHistory.filter((r) => r.playStatus === "Played").length,
+      "Abort": packetHistory.filter((r) => r.playStatus === "Abort").length,
+    },
+    isDataTable: true,
+  });
+
+  // Part 2: Timing, Signal, and Pulse Parameters (10 columns)
+  const part2Columns = columns.filter((c) => part2Keys.includes(c.key));
+  if (part2Columns.length > 0) {
+    tableChunks.push({
+      title: "PRI Agility Monitoring – Signal Parameters (Part 2 of 2)",
+      columns: part2Columns,
+      rows: packetHistory.map((record, idx) => {
+        const row = { srNo: idx + 1 };
+        for (const col of part2Columns) {
+          row[col.key] = formatCellValue(record[col.key], col.key);
+        }
+        return row;
+      }),
+      columnGroups: [
+        { label: "Signal Parameters", columns: part2Columns.length },
+      ],
+      summary: {
+        "Total Records": packetHistory.length,
+        "Avg SIR (dB)": (
+          packetHistory.reduce((sum, r) => sum + (parseFloat(r.sir) || 0), 0) / packetHistory.length
+        ).toFixed(2),
+      },
+      isDataTable: true,
+    });
+  }
+
+  return {
+    sessionInfo: {
+      startTime: data.startTime,
+      stopTime: data.stopTime,
+      packetCount: data.packetCount,
+      totalRecords: packetHistory.length,
+    },
+    tableChunks,
+  };
+}
+
+function formatColumnLabel(key) {
+  const labels = {
+    timestamp: "Received",
+    dwellId: "Dwell ID",
+    dwellName: "Dwell Name",
+    dwellType: "Dwell Type",
+    dwellRequestId: "Dwell Request ID",
+    playStatus: "Play Status",
+    positionNo: "Position No.",
+    fenceNo: "Fence No.",
+    sectorNo: "Sector No.",
+    azimuth: "Azimuth (°)",
+    elevation: "Elevation (°)",
+    releaseTime: "Release Time",
+    deadline: "Deadline",
+    duration: "Duration (ms)",
+    sir: "SIR (dB)",
+    stmExecTime: "STM Exec Time",
+    opFreq: "Op Frequency",
+    pulses: "Pulses",
+    fillPulses: "Fill Pulses",
+    prt: "PRT",
+    pulseWidth: "Pulse Width",
+    rangeCells: "Range Cells",
+  };
+  return labels[key] || key;
+}
+
+function formatCellValue(value, fieldName = "") {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+
+  // For numbers, apply smart formatting based on field name
+  if (typeof value === "number") {
+    const fieldLower = String(fieldName).toLowerCase();
+
+    // Angles: 2 decimal places
+    if (fieldLower.includes('azimuth') || fieldLower.includes('elevation')) {
+      return value.toFixed(2);
+    }
+
+    // IDs and counts: integer
+    if (fieldLower.includes('id') || fieldLower.includes('dwell') ||
+        fieldLower.includes('fence') || fieldLower.includes('sector') ||
+        fieldLower.includes('position') || fieldLower.includes('count')) {
+      return String(Math.round(value));
+    }
+
+    // Durations and times: 2 decimal places
+    if (fieldLower.includes('duration') || fieldLower.includes('time') || fieldLower.includes('exec')) {
+      return value.toFixed(2);
+    }
+
+    // Signal values: 2 decimal places
+    if (fieldLower.includes('sir') || fieldLower.includes('freq') || fieldLower.includes('pulses')) {
+      return value.toFixed(2);
+    }
+
+    // Other numbers: use appropriate precision
+    return String(value);
+  }
+
+  if (typeof value === "string") {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((v) => formatCellValue(v, fieldName)).join(", ");
+  }
+
+  return String(value);
+}
+
+function generateProfessionalTOC(sections) {
+  if (!Array.isArray(sections) || sections.length === 0) {
+    return [];
+  }
+
+  const tocEntries = sections.map((section, index) => ({
+    title: section.title,
+    page: index + 2, // +2 because page 1 is cover
+    level: section.level || 0,
+  }));
+
+  return [
+    {
+      title: "TABLE OF CONTENTS",
+      paragraphs: [],
+      isTOC: true,
+      tocEntries: tocEntries,
+    },
+  ];
+}
+
+function generateExecutiveSummary(operations) {
+  const totalOps = operations.length;
+  const plotCount = operations.reduce((sum, op) => sum + (op.data?.plots?.length || 0), 0);
+  const tracks = new Set();
+  const files = new Set();
+
+  operations.forEach((op) => {
+    if (op.configuration?.selectedTrackIds) {
+      op.configuration.selectedTrackIds.forEach((id) => tracks.add(id));
+    }
+    if (op.inputFiles) {
+      op.inputFiles.forEach((f) => files.add(f));
+    }
+  });
+
+  const kpis = [
+    [`Operations Analyzed`, String(totalOps)],
+    [`Selected Plots`, String(plotCount)],
+    [`Tracks Analyzed`, String(tracks.size || "N/A")],
+    [`Source Files`, String(files.size || "N/A")],
+  ];
+
+  return {
+    title: "Executive Summary",
+    paragraphs: [
+      `This report presents a comprehensive analysis of ${totalOps} operation(s) containing ${plotCount} selected plot(s).`,
+      `${tracks.size > 0 ? `A total of ${tracks.size} radar track(s) were analyzed.` : ""}`,
+      `${files.size > 0 ? `Analysis was performed on ${files.size} source file(s).` : ""}`,
+    ],
+    kpis: kpis,
+  };
+}
+
+function getHumanReadableConfig(operation) {
+  if (!operation.configuration) return [];
+
+  const config = operation.configuration;
+  const readable = [];
+
+  // Analysis mode
+  if (config.mode) {
+    readable.push(["Analysis Mode", config.mode.replace(/_/g, " ")]);
+  }
+
+  // Selected tracks
+  if (Array.isArray(config.selectedTrackIds) && config.selectedTrackIds.length > 0) {
+    readable.push(["Selected Tracks", config.selectedTrackIds.join(", ")]);
+  }
+
+  // Units
+  if (config.radarUnits?.range) {
+    readable.push(["Range Unit", config.radarUnits.range]);
+  }
+  if (config.radarUnits?.azimuth) {
+    readable.push(["Azimuth Unit", config.radarUnits.azimuth]);
+  }
+  if (config.radarUnits?.elevation) {
+    readable.push(["Elevation Unit", config.radarUnits.elevation]);
+  }
+
+  // Offset/scaling
+  if (config.offset?.range || config.offset?.azimuth) {
+    readable.push(["Offset Applied", "Yes"]);
+  }
+
+  return readable;
+}
+
+function generateDataDrivenObservations(operation) {
+  if (!operation.data?.plots) return [];
+
+  const observations = [];
+  for (const plot of operation.data.plots) {
+    if (!plot.title || !plot.points) continue;
+
+    const obs = generatePlotObservation(plot);
+    if (obs) observations.push(obs);
+  }
+
+  return observations;
+}
+
+function generatePlotObservation(plot) {
+  if (!plot.points || plot.points.length === 0) return null;
+
+  const title = plot.title || "Plot";
+  const points = plot.points.filter((p) => p.x !== null && p.y !== null);
+  if (points.length === 0) return `${title}: No valid data points.`;
+
+  const xVals = points.map((p) => p.x).filter((x) => typeof x === "number");
+  const yVals = points.map((p) => p.y).filter((y) => typeof y === "number");
+
+  if (xVals.length === 0 || yVals.length === 0) {
+    return `${title}: Insufficient data for analysis.`;
+  }
+
+  const xMin = Math.min(...xVals).toFixed(2);
+  const xMax = Math.max(...xVals).toFixed(2);
+  const yMin = Math.min(...yVals).toFixed(2);
+  const yMax = Math.max(...yVals).toFixed(2);
+
+  const trend =
+    yVals[yVals.length - 1] > yVals[0]
+      ? "increasing"
+      : yVals[yVals.length - 1] < yVals[0]
+        ? "decreasing"
+        : "stable";
+
+  const xLabel = plot.xAxisLabel || "X";
+  const yLabel = plot.yAxisLabel || "Y";
+
+  return `**${title}**: Data shows ${points.length} records with ${yLabel} ranging from ${yMin} to ${yMax}. ${xLabel} spans from ${xMin} to ${xMax}. Overall trend is ${trend}.`;
+}
+
 function reportContent(config, operations) {
   const include = (section) => !Array.isArray(config.sections) || config.sections.includes(section);
   const sections = [];
@@ -206,11 +606,18 @@ function reportContent(config, operations) {
       .flatMap((plot) => Array.isArray(plot.tracks) ? plot.tracks : []),
   ]))];
   if (include("Executive Summary") && config.includeExecutiveSummary !== false) {
-    sections.push({ title: "Executive Summary", paragraphs: [
-      `This report covers ${operations.length} selected operation(s) from ${modules}, including ${plotCount} selected plot(s).`,
-      ...(tracks.length ? [`Selected tracks: ${tracks.join(", ")}.`] : []),
-      ...(facts.includesDemo ? ["DEMO/SIMULATED data is included; it is not live system output."] : []),
-    ] });
+    const execSummary = generateExecutiveSummary(operations);
+    const section = {
+      title: "Executive Summary",
+      paragraphs: [
+        ...execSummary.paragraphs,
+        ...(facts.includesDemo ? ["Note: DEMO/SIMULATED data is included; it is not live system output."] : []),
+      ],
+    };
+    if (execSummary.kpis && execSummary.kpis.length > 0) {
+      section.kpiTable = execSummary.kpis;
+    }
+    sections.push(section);
   }
   if (include("Report Overview")) {
     sections.push({ title: "Report Overview", paragraphs: [
@@ -219,47 +626,145 @@ function reportContent(config, operations) {
     ] });
   }
   if (resultSectionsSelected(config.sections)) {
-    for (const operation of operations) {
-      const plots = (operation.data?.plots || []).map((plot) => ({
-        ...normalizePlot(plot), image: config.plotImages.get(`${operation.id}:${plot.id}`),
-      }));
-      if (!operation.description && !plots.length && !operationRows(operation).length) continue;
-      sections.push({
-        title: operation.operation || operation.module,
-        paragraphs: [
-          `${operation.module.replace(/-/g, " ")} · ${operation.mode || "LIVE"} · ${operation.createdAt || ""}`,
-          ...(operation.description ? [operation.description] : []),
-        ],
-        plots,
-      });
+    // Group operations by module for module-wise organization
+    const operationsByModule = {};
+    for (const module of facts.modules) {
+      operationsByModule[module] = operations.filter(op => op.module === module);
     }
-  }
-  if (include("Tables and Statistics")) {
-    const tables = operations.map((operation) => ({
-      title: operation.operation,
-      rows: operationRows(operation),
-    })).filter((table) => table.rows.length);
-    if (tables.length) sections.push({ title: "Tables and Statistics", tables });
+
+    // Process each module in order: analysis-tools, data-reader, utility-tool
+    const moduleOrder = ['analysis-tools', 'data-reader', 'utility-tool'];
+    for (const module of moduleOrder) {
+      if (!operationsByModule[module] || operationsByModule[module].length === 0) continue;
+
+      // Add module heading section
+      const moduleTitle = module === 'analysis-tools' ? 'Analysis Tool'
+                        : module === 'data-reader' ? 'Data Reader'
+                        : module === 'utility-tool' ? 'Utility Tool'
+                        : module.replace(/-/g, ' ');
+
+      sections.push({
+        title: moduleTitle,
+        paragraphs: [`This section contains all ${moduleTitle} analysis and monitoring data.`],
+      });
+
+      // Add all operations and content for this module
+      for (const operation of operationsByModule[module]) {
+        const plots = (operation.data?.plots || []).map((plot) => ({
+          ...normalizePlot(plot), image: config.plotImages.get(`${operation.id}:${plot.id}`),
+        }));
+
+        // Handle utility-tool operations with complete dwell tables
+        if (operation.module === "utility-tool" && include("Dwell Monitoring Details")) {
+          const dwellDetails = extractDwellMonitoringDetails(operation);
+          if (dwellDetails) {
+            // Add session header
+            sections.push({
+              title: operation.operation || operation.module,
+              paragraphs: [
+                `${operation.module.replace(/-/g, " ")} · ${operation.mode || "LIVE"} · ${operation.createdAt || ""}`,
+                ...(operation.description ? [operation.description] : []),
+                `Total Records: ${dwellDetails.sessionInfo.totalRecords}`,
+              ],
+            });
+
+            // Add each table chunk
+            for (const tableChunk of dwellDetails.tableChunks) {
+              sections.push({
+                title: tableChunk.title,
+                tables: [
+                  {
+                    title: tableChunk.title,
+                    columns: tableChunk.columns,
+                    rows: tableChunk.rows,
+                    isDataTable: true,
+                  },
+                ],
+              });
+            }
+            continue;
+          }
+        }
+
+        // Handle other operations normally
+        if (!operation.description && !plots.length && !operationRows(operation).length) continue;
+        sections.push({
+          title: operation.operation || operation.module,
+          paragraphs: [
+            `${operation.module.replace(/-/g, " ")} · ${operation.mode || "LIVE"} · ${operation.createdAt || ""}`,
+            ...(operation.description ? [operation.description] : []),
+          ],
+          plots,
+        });
+      }
+    }
   }
   if (include("Observations")) {
     const observations = [
       ...(facts.packetCountAvailable ? [`Recorded packet count: ${facts.packetCount}.`] : []),
       ...facts.warnings.map((warning) => `Warning: ${warning}`),
-      ...operations.flatMap((operation) => (operation.data?.plots || [])
-        .map((plot) => plot.description).filter(Boolean)),
     ];
-    if (observations.length) sections.push({ title: "Observations", paragraphs: [...new Set(observations)] });
+
+    // Add data-driven observations from plots
+    for (const operation of operations) {
+      const dataObs = generateDataDrivenObservations(operation);
+      observations.push(...dataObs);
+    }
+
+    if (observations.length) {
+      sections.push({ title: "Observations and Findings", paragraphs: [...new Set(observations)] });
+    }
   }
   if (include("Conclusion")) {
-    sections.push({ title: "Conclusion", paragraphs: [
-      `The selected ${operations.length} operation(s) and ${plotCount} plot(s) document the available ${modules} results.`,
-    ] });
+    const conclusionPoints = [
+      `This report documents the analysis of ${operations.length} operation(s) from ${modules}.`,
+      `A total of ${plotCount} plot(s) were generated and are presented in this document.`,
+      ...(tracks.length ? [`${tracks.length} distinct radar track(s) were analyzed.`] : []),
+      ...(facts.includesDemo ? ["Note: This report includes DEMO/SIMULATED data and is intended for review purposes only."] : []),
+      "All data presented reflects the actual values captured during the analysis session.",
+    ];
+    sections.push({ title: "Conclusion", paragraphs: conclusionPoints });
   }
   if (include("Appendix")) {
     const files = [...new Set(operations.flatMap((operation) => operation.inputFiles || []))];
     if (files.length) sections.push({ title: "Appendix", paragraphs: [`Source files: ${files.join(", ")}.`] });
   }
   return sections;
+}
+
+function formatTableNumber(value, fieldName) {
+  // Format numerical values according to field type
+  if (value === null || value === undefined || value === '') return '—';
+
+  const numValue = parseFloat(value);
+  if (isNaN(numValue)) return String(value);
+
+  // Define formatting rules by field name patterns
+  if (fieldName.toLowerCase().includes('azimuth') || fieldName.toLowerCase().includes('elevation')) {
+    return numValue.toFixed(2); // 2 decimal places for angles
+  }
+  if (fieldName.toLowerCase().includes('id') || fieldName.toLowerCase().includes('dwell') ||
+      fieldName.toLowerCase().includes('fence') || fieldName.toLowerCase().includes('sector') ||
+      fieldName.toLowerCase().includes('position')) {
+    return String(Math.round(numValue)); // Integer for IDs and counts
+  }
+  if (fieldName.toLowerCase().includes('duration') || fieldName.toLowerCase().includes('time')) {
+    return numValue.toFixed(2); // 2 decimal places for durations/times
+  }
+  if (fieldName.toLowerCase().includes('sir') || fieldName.toLowerCase().includes('freq')) {
+    return numValue.toFixed(2); // 2 decimal places for signal values
+  }
+
+  return String(numValue);
+}
+
+function formatTableValue(value, fieldName) {
+  // Format display value for tables without changing raw data
+  if (typeof value === 'number') {
+    return formatTableNumber(value, fieldName);
+  }
+  if (value === null || value === undefined) return '—';
+  return String(value);
 }
 
 function reportFacts(operations) {
@@ -332,6 +837,7 @@ class ReportWorkspaceService {
         setting: "REPORT_DRDO_LOGO_PATH",
       },
     };
+    this.coverImagePath = path.join(assetDirectory, "radar-monitoring-cover.png");
   }
 
   async initialize() {
@@ -953,13 +1459,13 @@ class ReportWorkspaceService {
     await fs.promises.writeFile(historyPath, JSON.stringify(report), { flag: "wx" });
     try {
       const generationConfig = { ...config, logoPath: this.logoPath,
-        belLogoPath: this.coverLogos.bel.path, drdoLogoPath: this.coverLogos.drdo.path, plotImages };
+        belLogoPath: this.coverLogos.bel.path, drdoLogoPath: this.coverLogos.drdo.path, coverImagePath: this.coverImagePath, plotImages };
       const content = reportContent(generationConfig, operations);
       if (!content.length && !(config.sections === undefined || config.sections.includes("Cover Page"))) {
         throw new Error("The selected sections contain no reportable content.");
       }
       if (format === "pptx") await renderPowerPoint(outputPath, generationConfig, content, reportPalette(config.theme));
-      else await renderPdf(outputPath, generationConfig, content, reportPalette(config.theme));
+      else await renderPdf(outputPath, generationConfig, content, reportPalette(config.theme), operations);
       await this.saveReportSources(reportId, operations, plotImages);
       const stat = await fs.promises.stat(outputPath);
       report.status = "completed";

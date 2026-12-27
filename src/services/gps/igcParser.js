@@ -17,7 +17,7 @@ function igcDate(value) {
 }
 
 export function parseIgc(content) {
-  const lines = content.split(/\r?\n/);
+  const lines = content.split(/\r\n|\r|\n/);
   const date = lines.map(igcDate).find(Boolean) || null;
   const records = [];
   let totalCount = 0;
