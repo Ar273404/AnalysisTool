@@ -1654,7 +1654,10 @@ function AnalysisTools() {
               onDrop={dropGps}
               className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600">
               <Upload className="h-4 w-4 shrink-0" />
-              <span className="truncate">{gps.file?.name || "Choose or drop NMEA, TXT, LOG, GPS, CSV, IGC, JSON or GPX file"}</span>
+              <span className="truncate">
+                {gps.file?.name ||
+                  "Choose or drop NMEA, TXT, LOG, GPS, CSV, IGC, JSON or GPX file"}
+              </span>
               <input
                 type="file"
                 accept={GPS_FILE_EXTENSIONS.join(",")}
@@ -1818,7 +1821,9 @@ function AnalysisTools() {
                     }
                     className={inputClass}
                     placeholder={
-                      gps.records.length ? gpsDuration.toFixed(3) : "Dataset end"
+                      gps.records.length
+                        ? gpsDuration.toFixed(3)
+                        : "Dataset end"
                     }
                   />
                 </label>
@@ -1845,7 +1850,9 @@ function AnalysisTools() {
                 <span>
                   Available dataset:{" "}
                   <b>
-                    {gps.records.length ? `0–${gpsDuration.toFixed(3)} sec` : "Unavailable"}
+                    {gps.records.length
+                      ? `0–${gpsDuration.toFixed(3)} sec`
+                      : "Unavailable"}
                   </b>
                 </span>
                 <span>
@@ -1857,13 +1864,16 @@ function AnalysisTools() {
                   </b>
                 </span>
                 {gpsStatistics.map(([label, value]) => (
-                  <span key={label}>{label}: <b>{value}</b></span>
+                  <span key={label}>
+                    {label}: <b>{value}</b>
+                  </span>
                 ))}
                 {gps.processed.length > 0 && (
                   <span className="sm:col-span-2">
                     Selected interval:{" "}
                     <b>
-                      {gps.start === "" ? "0" : gps.start}–{gps.end === "" ? gpsDuration.toFixed(3) : gps.end} sec
+                      {gps.start === "" ? "0" : gps.start}–
+                      {gps.end === "" ? gpsDuration.toFixed(3) : gps.end} sec
                     </b>
                   </span>
                 )}
@@ -1878,14 +1888,20 @@ function AnalysisTools() {
           {gpsIssues.length > 0 && (
             <details className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
               <summary className="cursor-pointer font-semibold">
-                Parsing messages: {gps.errors.length} errors, {gps.warnings.length} warnings
+                Parsing messages: {gps.errors.length} errors,{" "}
+                {gps.warnings.length} warnings
               </summary>
               <ul className="mt-2 max-h-40 space-y-1 overflow-auto">
                 {gpsIssues.slice(0, 50).map(({ line, reason }, index) => (
-                  <li key={index}>{line ? `Line ${line}: ` : ""}{reason}</li>
+                  <li key={index}>
+                    {line ? `Line ${line}: ` : ""}
+                    {reason}
+                  </li>
                 ))}
               </ul>
-              {gpsIssues.length > 50 && <p className="mt-1">…and {gpsIssues.length - 50} more.</p>}
+              {gpsIssues.length > 50 && (
+                <p className="mt-1">…and {gpsIssues.length - 50} more.</p>
+              )}
             </details>
           )}
           <div className="mt-4 overflow-hidden rounded-lg border border-slate-200">
@@ -1896,15 +1912,21 @@ function AnalysisTools() {
                     <thead className="sticky top-0 bg-slate-100 text-[10px] uppercase tracking-wide text-slate-500">
                       <tr>
                         {gpsTableColumns.map(([heading]) => (
-                          <th key={heading} className="px-3 py-2 font-semibold">{heading}</th>
+                          <th key={heading} className="px-3 py-2 font-semibold">
+                            {heading}
+                          </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {visibleGpsRecords.map((record) => (
-                        <tr key={record.recordNumber} className="text-slate-700">
+                        <tr
+                          key={record.recordNumber}
+                          className="text-slate-700">
                           {gpsTableColumns.map(([heading, render]) => (
-                            <td key={heading} className="px-3 py-2">{render(record)}</td>
+                            <td key={heading} className="px-3 py-2">
+                              {render(record)}
+                            </td>
                           ))}
                         </tr>
                       ))}
@@ -1914,7 +1936,12 @@ function AnalysisTools() {
                 {gpsPageCount > 1 && (
                   <div className="flex items-center justify-between border-t border-slate-200 px-3 py-2 text-xs text-slate-600">
                     <span>
-                      Showing {gpsPage * gpsPageSize + 1}–{Math.min((gpsPage + 1) * gpsPageSize, gpsTableRecords.length)} of {gpsTableRecords.length}
+                      Showing {gpsPage * gpsPageSize + 1}–
+                      {Math.min(
+                        (gpsPage + 1) * gpsPageSize,
+                        gpsTableRecords.length,
+                      )}{" "}
+                      of {gpsTableRecords.length}
                     </span>
                     <div className="flex gap-2">
                       <button
@@ -1969,6 +1996,13 @@ function AnalysisTools() {
             </label>
             <button
               type="button"
+              onClick={() => setRadarFormatGuideOpen(true)}
+              className={`${buttonClass} border border-orange-200 bg-orange-50 text-orange-700`}>
+              <FileText className="h-4 w-4" />
+              Supported Formats
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setRadar({
                   file: null,
@@ -1993,13 +2027,6 @@ function AnalysisTools() {
               className={`${buttonClass} border border-slate-200 bg-white text-slate-600`}>
               <X className="h-4 w-4" />
               Clear
-            </button>
-            <button
-              type="button"
-              onClick={() => setRadarFormatGuideOpen(true)}
-              className={`${buttonClass} border border-orange-200 bg-orange-50 text-orange-700`}>
-              <FileText className="h-4 w-4" />
-              Supported Formats
             </button>
           </div>
           <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 p-3 text-sm">
@@ -2141,9 +2168,7 @@ function AnalysisTools() {
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
-              checked={
-                plot.selected.length === plotOptions.length
-              }
+              checked={plot.selected.length === plotOptions.length}
               onChange={(event) =>
                 setPlot((current) => ({
                   ...current,
@@ -2234,7 +2259,10 @@ function AnalysisTools() {
             <RotateCcw className="h-4 w-4" />
             Clear Plot
           </button>
-          <button type="button" onClick={() => savePlotPng()} disabled={savingPlots}
+          <button
+            type="button"
+            onClick={() => savePlotPng()}
+            disabled={savingPlots}
             className={`${buttonClass} border border-cyan-700 bg-cyan-700 text-white disabled:opacity-50`}>
             <FileDown className="h-4 w-4" />
             {savingPlots ? "Saving plots..." : "Save All Plots"}
@@ -2251,7 +2279,9 @@ function AnalysisTools() {
                 onChange={(e) => setPlotMode(e.target.value)}
                 className="cursor-pointer"
               />
-              <span className="cursor-pointer">Independent Trajectories (No Timestamp Matching)</span>
+              <span className="cursor-pointer">
+                Independent Trajectories (No Timestamp Matching)
+              </span>
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -2262,7 +2292,9 @@ function AnalysisTools() {
                 onChange={(e) => setPlotMode(e.target.value)}
                 className="cursor-pointer"
               />
-              <span className="cursor-pointer">Timestamp Matched (±500 ms)</span>
+              <span className="cursor-pointer">
+                Timestamp Matched (±500 ms)
+              </span>
             </label>
           </div>
         )}
@@ -2293,14 +2325,16 @@ function AnalysisTools() {
         {plot.results.length > 0 && (
           <div className="mt-5 flex flex-wrap gap-2">
             <p className="self-center text-xs text-slate-500">
-              Drag brush handles to set the range, drag its selection to pan,
-              or Shift-drag the chart to pan.
-              Click legend entries to toggle tracks.
+              Drag brush handles to set the range, drag its selection to pan, or
+              Shift-drag the chart to pan. Click legend entries to toggle
+              tracks.
             </p>
           </div>
         )}
         {plot.results.length > 0 && (
-          <div aria-busy={savingPlots} className={`mt-4 grid gap-4 xl:grid-cols-2 ${savingPlots ? "pointer-events-none" : ""}`}>
+          <div
+            aria-busy={savingPlots}
+            className={`mt-4 grid gap-4 xl:grid-cols-2 ${savingPlots ? "pointer-events-none" : ""}`}>
             {plot.results.map((result) => {
               const chartData =
                 result.kind === "scatter" ? result.points : result.chartData;
@@ -2309,22 +2343,28 @@ function AnalysisTools() {
                 plot.selectedPoint?.plotId === result.id
                   ? plot.selectedPoint.point
                   : null;
-              const fullRange = result.kind === "trajectory" && chartData.length
-                ? chartData.reduce((range, point) => ({
-                    startX: Math.min(range.startX, point.x),
-                    endX: Math.max(range.endX, point.x),
-                  }), { startX: Infinity, endX: -Infinity })
-                : getBrushXRange(chartData, {
-                startIndex: 0,
-                endIndex: chartData.length - 1,
-              });
+              const fullRange =
+                result.kind === "trajectory" && chartData.length
+                  ? chartData.reduce(
+                      (range, point) => ({
+                        startX: Math.min(range.startX, point.x),
+                        endX: Math.max(range.endX, point.x),
+                      }),
+                      { startX: Infinity, endX: -Infinity },
+                    )
+                  : getBrushXRange(chartData, {
+                      startIndex: 0,
+                      endIndex: chartData.length - 1,
+                    });
               const viewportRange = selectedRange || fullRange;
               const windowData = chartData.filter((point) =>
                 isPointInXRange(point, selectedRange),
               );
-              const baseSeries = (series) => result.seriesGroups?.[series] || series;
+              const baseSeries = (series) =>
+                result.seriesGroups?.[series] || series;
               const visibleSeries = result.series.filter(
-                (series) => !plot.hiddenSeries[`${result.id}:${baseSeries(series)}`],
+                (series) =>
+                  !plot.hiddenSeries[`${result.id}:${baseSeries(series)}`],
               );
               const legendSeries = [...new Set(result.series.map(baseSeries))];
               const legendPayload = legendSeries.map((series) => ({
@@ -2335,9 +2375,10 @@ function AnalysisTools() {
               }));
               const plottedPoints =
                 result.kind === "scatter"
-                  ? windowData.filter((point) =>
-                      visibleSeries.includes(point.series) &&
-                      isPointInXRange(point, selectedRange),
+                  ? windowData.filter(
+                      (point) =>
+                        visibleSeries.includes(point.series) &&
+                        isPointInXRange(point, selectedRange),
                     )
                   : windowData.flatMap((row) => {
                       const seriesNames = row.seriesName
@@ -2355,12 +2396,14 @@ function AnalysisTools() {
                   ? calculatePaddedDomain([selectedRange.startX])
                   : [selectedRange.startX, selectedRange.endX]
                 : calculatePaddedDomain(plottedPoints.map((point) => point.x));
-              const yDomain = calculatePaddedDomain(plottedPoints.map((point) => point.y));
-              const yAxisLayout = calculateYAxisLayout(
-                yDomain,
-                formatAxisTick,
+              const yDomain = calculatePaddedDomain(
+                plottedPoints.map((point) => point.y),
               );
-              const yTickProps = { tickCount: 6, tickFormatter: formatAxisTick };
+              const yAxisLayout = calculateYAxisLayout(yDomain, formatAxisTick);
+              const yTickProps = {
+                tickCount: 6,
+                tickFormatter: formatAxisTick,
+              };
               const chartMargin = {
                 top: 16,
                 right: 24,
@@ -2368,190 +2411,205 @@ function AnalysisTools() {
                 left: yAxisLayout.leftMargin,
               };
               return (
-              <div
-                key={result.id}
-                className="dashboard-subsection min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-semibold text-slate-900">
-                      {result.title}
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Source: {result.source} · {result.points.length} actual
-                      records · {result.xAxisLabel} vs {result.yAxisLabel}
-                    </p>
-                    {viewportRange && (
-                      <p className="mt-1 text-xs text-slate-500">
-                        Visible X: {formatAxisTick(viewportRange.startX)} to{" "}
-                        {formatAxisTick(viewportRange.endX)} · {result.xAxisLabel}
-                      </p>
-                    )}
-                    {result.kind === "trajectory" && (
-                      <p className="mt-1 text-xs text-amber-700">
-                        Zoom and brush are unavailable for geographic trajectories to preserve chronological paths.
-                      </p>
-                    )}
-                    {!!result.tracks?.length && (
-                      <p className="mt-1 text-xs text-slate-500">
-                        Tracks: {result.tracks.join(", ")}
-                      </p>
-                    )}
-                    {result.statistics && (
-                      <p className="mt-1 text-xs text-slate-600">
-                        Total GPS records: {result.statistics.recordCount} ·
-                        Trajectory:{" "}
-                        {result.statistics.trajectoryDistanceMeters === null
-                          ? "unavailable (missing position or altitude)"
-                          : `${(result.statistics.trajectoryDistanceMeters / 1000).toFixed(3)} km`} · altitude{" "}
-                        {result.statistics.minimumAltitude === null
-                          ? "unavailable"
-                          : `${result.statistics.minimumAltitude}–${result.statistics.maximumAltitude} m`}
-                        <br />
-                        Start: {result.statistics.startPosition.timestamp} · End:{" "}
-                        {result.statistics.endPosition.timestamp}
-                      </p>
-                    )}
-                  </div>
-                  <div data-plot-export-exclude="true" className="ml-auto flex max-w-full flex-col items-end gap-2">
-                    <div className="flex w-full flex-nowrap justify-end gap-2">
-                      <button
-                        type="button"
-                        disabled={result.kind === "trajectory"}
-                        onClick={() =>
-                          setPlot((current) => {
-                            const brushWindows = { ...current.brushWindows };
-                            delete brushWindows[result.id];
-                            return { ...current, brushWindows, exportStatus: "" };
-                          })
-                        }
-                        className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
-                        <RotateCcw className="h-4 w-4" />
-                        Reset Zoom
-                      </button>
-                      <button
-                        type="button"
-                        disabled={result.kind === "trajectory"}
-                        aria-label={`Zoom in ${result.title}`}
-                        title="Zoom in"
-                        onClick={() => zoomPlot(result.id, chartData, 0.8)}
-                        className={`${buttonClass} h-9 w-9 px-0 border border-slate-200 bg-white text-slate-700`}>
-                        <ZoomIn className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={result.kind === "trajectory"}
-                        aria-label={`Zoom out ${result.title}`}
-                        title="Zoom out"
-                        onClick={() => zoomPlot(result.id, chartData, 1.25)}
-                        className={`${buttonClass} h-9 w-9 px-0 border border-slate-200 bg-white text-slate-700`}>
-                        <ZoomOut className="h-4 w-4" />
-                      </button>
-                    </div>
-                    <div className="flex w-full flex-nowrap justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => savePlotData("csv", result.id)}
-                        className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
-                        <Download className="h-4 w-4" />
-                        Export CSV
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => savePlotData("json", result.id)}
-                        className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
-                        <FileDown className="h-4 w-4" />
-                        Export JSON
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => savePlotPng(result.id)}
-                        className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
-                        <FileDown className="h-4 w-4" />
-                        Save PNG
-                      </button>
-                    </div>
-                  </div>
-                </div>
                 <div
-                  id={`analysis-plot-${result.id}`}
-                  className="relative h-[440px] touch-pan-y rounded-lg bg-white p-2"
-                  onMouseLeave={() => setHoveredPoint(null)}
-                  onPointerDown={(event) =>
-                    result.kind !== "trajectory" && beginChartPan(event, result.id, chartData)
-                  }
-                  onPointerMove={moveChartPan}
-                  onPointerUp={endChartPan}
-                  onPointerCancel={endChartPan}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    {result.kind === "scatter" ? (
-                      <ScatterChart data={result.points} margin={chartMargin}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                        <XAxis
-                          type="number"
-                          dataKey="x"
-                          height={56}
-                          domain={xDomain}
-                          tickCount={6}
-                          minTickGap={24}
-                          tickMargin={6}
-                          tickFormatter={formatAxisTick}
-                          name={result.xAxisLabel}
-                          tick={{ fontSize: 10 }}
-                          label={{
-                            value: result.xAxisLabel,
-                            position: "insideBottom",
-                            offset: 16,
-                            fill: "#475569",
-                            fontSize: 12,
-                            fontWeight: 600,
-                          }}
-                        />
-                        <YAxis
-                          type="number"
-                          dataKey="y"
-                          width={yAxisLayout.width}
-                          domain={yDomain}
-                          {...yTickProps}
-                          minTickGap={24}
-                          tickMargin={yAxisLayout.tickMargin}
-                          name={result.yAxisLabel}
-                          tick={{ fontSize: 10 }}
-                          label={{
-                            value: result.yAxisLabel,
-                            angle: -90,
-                            position: "left",
-                            offset: yAxisLayout.labelOffset,
-                            fill: "#475569",
-                            fontSize: 12,
-                            fontWeight: 600,
-                          }}
-                        />
-                        {result.kind !== "trajectory" && <Brush
-                          dataKey="x"
-                          height={24}
-                          travellerWidth={10}
-                          fill="#eff6ff"
-                          stroke="#2563eb"
-                          startIndex={selectedRange?.startIndex ?? 0}
-                          endIndex={
-                            selectedRange?.endIndex ?? chartData.length - 1
+                  key={result.id}
+                  className="dashboard-subsection min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-semibold text-slate-900">
+                        {result.title}
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Source: {result.source} · {result.points.length} actual
+                        records · {result.xAxisLabel} vs {result.yAxisLabel}
+                      </p>
+                      {viewportRange && (
+                        <p className="mt-1 text-xs text-slate-500">
+                          Visible X: {formatAxisTick(viewportRange.startX)} to{" "}
+                          {formatAxisTick(viewportRange.endX)} ·{" "}
+                          {result.xAxisLabel}
+                        </p>
+                      )}
+                      {result.kind === "trajectory" && (
+                        <p className="mt-1 text-xs text-amber-700">
+                          Zoom and brush are unavailable for geographic
+                          trajectories to preserve chronological paths.
+                        </p>
+                      )}
+                      {!!result.tracks?.length && (
+                        <p className="mt-1 text-xs text-slate-500">
+                          Tracks: {result.tracks.join(", ")}
+                        </p>
+                      )}
+                      {result.statistics && (
+                        <p className="mt-1 text-xs text-slate-600">
+                          Total GPS records: {result.statistics.recordCount} ·
+                          Trajectory:{" "}
+                          {result.statistics.trajectoryDistanceMeters === null
+                            ? "unavailable (missing position or altitude)"
+                            : `${(result.statistics.trajectoryDistanceMeters / 1000).toFixed(3)} km`}{" "}
+                          · altitude{" "}
+                          {result.statistics.minimumAltitude === null
+                            ? "unavailable"
+                            : `${result.statistics.minimumAltitude}–${result.statistics.maximumAltitude} m`}
+                          <br />
+                          Start: {result.statistics.startPosition.timestamp} ·
+                          End: {result.statistics.endPosition.timestamp}
+                        </p>
+                      )}
+                    </div>
+                    <div
+                      data-plot-export-exclude="true"
+                      className="ml-auto flex max-w-full flex-col items-end gap-2">
+                      <div className="flex w-full flex-nowrap justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={result.kind === "trajectory"}
+                          onClick={() =>
+                            setPlot((current) => {
+                              const brushWindows = { ...current.brushWindows };
+                              delete brushWindows[result.id];
+                              return {
+                                ...current,
+                                brushWindows,
+                                exportStatus: "",
+                              };
+                            })
                           }
-                          onChange={(range) =>
-                            updateBrushWindow(result.id, range, chartData)
-                          }
-                        />}
-                        <Legend
-                          verticalAlign="bottom"
-                          height={32}
-                          payload={legendPayload}
-                          onClick={(entry) =>
-                            togglePlotSeries(
-                              result.id,
-                              entry.value || entry.dataKey,
-                            )
-                          }
-                        />
-                        {result.series.map((series) => (
+                          className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
+                          <RotateCcw className="h-4 w-4" />
+                          Reset Zoom
+                        </button>
+                        <button
+                          type="button"
+                          disabled={result.kind === "trajectory"}
+                          aria-label={`Zoom in ${result.title}`}
+                          title="Zoom in"
+                          onClick={() => zoomPlot(result.id, chartData, 0.8)}
+                          className={`${buttonClass} h-9 w-9 px-0 border border-slate-200 bg-white text-slate-700`}>
+                          <ZoomIn className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={result.kind === "trajectory"}
+                          aria-label={`Zoom out ${result.title}`}
+                          title="Zoom out"
+                          onClick={() => zoomPlot(result.id, chartData, 1.25)}
+                          className={`${buttonClass} h-9 w-9 px-0 border border-slate-200 bg-white text-slate-700`}>
+                          <ZoomOut className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="flex w-full flex-nowrap justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => savePlotData("csv", result.id)}
+                          className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
+                          <Download className="h-4 w-4" />
+                          Export CSV
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => savePlotData("json", result.id)}
+                          className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
+                          <FileDown className="h-4 w-4" />
+                          Export JSON
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => savePlotPng(result.id)}
+                          className={`${buttonClass} h-9 border border-slate-200 bg-white text-slate-700`}>
+                          <FileDown className="h-4 w-4" />
+                          Save PNG
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    id={`analysis-plot-${result.id}`}
+                    className="relative h-[440px] touch-pan-y rounded-lg bg-white p-2"
+                    onMouseLeave={() => setHoveredPoint(null)}
+                    onPointerDown={(event) =>
+                      result.kind !== "trajectory" &&
+                      beginChartPan(event, result.id, chartData)
+                    }
+                    onPointerMove={moveChartPan}
+                    onPointerUp={endChartPan}
+                    onPointerCancel={endChartPan}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      {result.kind === "scatter" ? (
+                        <ScatterChart data={result.points} margin={chartMargin}>
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="#e2e8f0"
+                          />
+                          <XAxis
+                            type="number"
+                            dataKey="x"
+                            height={56}
+                            domain={xDomain}
+                            tickCount={6}
+                            minTickGap={24}
+                            tickMargin={6}
+                            tickFormatter={formatAxisTick}
+                            name={result.xAxisLabel}
+                            tick={{ fontSize: 10 }}
+                            label={{
+                              value: result.xAxisLabel,
+                              position: "insideBottom",
+                              offset: 16,
+                              fill: "#475569",
+                              fontSize: 12,
+                              fontWeight: 600,
+                            }}
+                          />
+                          <YAxis
+                            type="number"
+                            dataKey="y"
+                            width={yAxisLayout.width}
+                            domain={yDomain}
+                            {...yTickProps}
+                            minTickGap={24}
+                            tickMargin={yAxisLayout.tickMargin}
+                            name={result.yAxisLabel}
+                            tick={{ fontSize: 10 }}
+                            label={{
+                              value: result.yAxisLabel,
+                              angle: -90,
+                              position: "left",
+                              offset: yAxisLayout.labelOffset,
+                              fill: "#475569",
+                              fontSize: 12,
+                              fontWeight: 600,
+                            }}
+                          />
+                          {result.kind !== "trajectory" && (
+                            <Brush
+                              dataKey="x"
+                              height={24}
+                              travellerWidth={10}
+                              fill="#eff6ff"
+                              stroke="#2563eb"
+                              startIndex={selectedRange?.startIndex ?? 0}
+                              endIndex={
+                                selectedRange?.endIndex ?? chartData.length - 1
+                              }
+                              onChange={(range) =>
+                                updateBrushWindow(result.id, range, chartData)
+                              }
+                            />
+                          )}
+                          <Legend
+                            verticalAlign="bottom"
+                            height={32}
+                            payload={legendPayload}
+                            onClick={(entry) =>
+                              togglePlotSeries(
+                                result.id,
+                                entry.value || entry.dataKey,
+                              )
+                            }
+                          />
+                          {result.series.map((series) => (
                             <Scatter
                               key={series}
                               data={result.points.filter(
@@ -2562,87 +2620,107 @@ function AnalysisTools() {
                               dataKey="y"
                               name={series}
                               fill={plotSeriesColor(series)}
-                              hide={Boolean(plot.hiddenSeries[`${result.id}:${series}`])}
+                              hide={Boolean(
+                                plot.hiddenSeries[`${result.id}:${series}`],
+                              )}
                               shape={(props) => (
-                                <circle cx={props.cx} cy={props.cy}
-                                  r={samePlotPoint(selectedPoint, props.payload) ? 4 : 2}
+                                <circle
+                                  cx={props.cx}
+                                  cy={props.cy}
+                                  r={
+                                    samePlotPoint(selectedPoint, props.payload)
+                                      ? 4
+                                      : 2
+                                  }
                                   fill={plotSeriesColor(series)}
-                                  onMouseEnter={(event) => hoverPlotPoint(event, result.id, props.payload)}
+                                  onMouseEnter={(event) =>
+                                    hoverPlotPoint(
+                                      event,
+                                      result.id,
+                                      props.payload,
+                                    )
+                                  }
                                   onMouseLeave={() => setHoveredPoint(null)}
-                                  onClick={() => selectPlotPoint(result.id, props.payload)} />
+                                  onClick={() =>
+                                    selectPlotPoint(result.id, props.payload)
+                                  }
+                                />
                               )}
                             />
-                        ))}
-                      </ScatterChart>
-                    ) : (
-                      <LineChart
-                        data={result.chartData}
-                        margin={chartMargin}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                        <XAxis
-                          type="number"
-                          dataKey="x"
-                          height={56}
-                          domain={xDomain}
-                          tickCount={6}
-                          minTickGap={24}
-                          tickMargin={6}
-                          tickFormatter={formatAxisTick}
-                          name={result.xAxisLabel}
-                          tick={{ fontSize: 10 }}
-                          label={{
-                            value: result.xAxisLabel,
-                            position: "insideBottom",
-                            offset: 16,
-                            fill: "#475569",
-                            fontSize: 12,
-                            fontWeight: 600,
-                          }}
-                        />
-                        <YAxis
-                          type="number"
-                          width={yAxisLayout.width}
-                          domain={yDomain}
-                          {...yTickProps}
-                          minTickGap={24}
-                          tickMargin={yAxisLayout.tickMargin}
-                          tick={{ fontSize: 10 }}
-                          label={{
-                            value: result.yAxisLabel,
-                            angle: -90,
-                            position: "left",
-                            offset: yAxisLayout.labelOffset,
-                            fill: "#475569",
-                            fontSize: 12,
-                            fontWeight: 600,
-                          }}
-                        />
-                        {result.kind !== "trajectory" && <Brush
-                          dataKey="x"
-                          height={24}
-                          travellerWidth={10}
-                          fill="#eff6ff"
-                          stroke="#2563eb"
-                          startIndex={selectedRange?.startIndex ?? 0}
-                          endIndex={
-                            selectedRange?.endIndex ?? chartData.length - 1
-                          }
-                          onChange={(range) =>
-                            updateBrushWindow(result.id, range, chartData)
-                          }
-                        />}
-                        <Legend
-                          verticalAlign="bottom"
-                          height={32}
-                          payload={legendPayload}
-                          onClick={(entry) =>
-                            togglePlotSeries(
-                              result.id,
-                              entry.value || entry.dataKey,
-                            )
-                          }
-                        />
-                        {result.series.map((series) => (
+                          ))}
+                        </ScatterChart>
+                      ) : (
+                        <LineChart data={result.chartData} margin={chartMargin}>
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="#e2e8f0"
+                          />
+                          <XAxis
+                            type="number"
+                            dataKey="x"
+                            height={56}
+                            domain={xDomain}
+                            tickCount={6}
+                            minTickGap={24}
+                            tickMargin={6}
+                            tickFormatter={formatAxisTick}
+                            name={result.xAxisLabel}
+                            tick={{ fontSize: 10 }}
+                            label={{
+                              value: result.xAxisLabel,
+                              position: "insideBottom",
+                              offset: 16,
+                              fill: "#475569",
+                              fontSize: 12,
+                              fontWeight: 600,
+                            }}
+                          />
+                          <YAxis
+                            type="number"
+                            width={yAxisLayout.width}
+                            domain={yDomain}
+                            {...yTickProps}
+                            minTickGap={24}
+                            tickMargin={yAxisLayout.tickMargin}
+                            tick={{ fontSize: 10 }}
+                            label={{
+                              value: result.yAxisLabel,
+                              angle: -90,
+                              position: "left",
+                              offset: yAxisLayout.labelOffset,
+                              fill: "#475569",
+                              fontSize: 12,
+                              fontWeight: 600,
+                            }}
+                          />
+                          {result.kind !== "trajectory" && (
+                            <Brush
+                              dataKey="x"
+                              height={24}
+                              travellerWidth={10}
+                              fill="#eff6ff"
+                              stroke="#2563eb"
+                              startIndex={selectedRange?.startIndex ?? 0}
+                              endIndex={
+                                selectedRange?.endIndex ?? chartData.length - 1
+                              }
+                              onChange={(range) =>
+                                updateBrushWindow(result.id, range, chartData)
+                              }
+                            />
+                          )}
+                          <Legend
+                            verticalAlign="bottom"
+                            height={32}
+                            payload={legendPayload}
+                            onClick={(entry) =>
+                              togglePlotSeries(
+                                result.id,
+                                entry.value || entry.dataKey,
+                              )
+                            }
+                          />
+                          {result.series.map((series) => (
                             <Line
                               key={series}
                               type="linear"
@@ -2650,97 +2728,164 @@ function AnalysisTools() {
                               name={baseSeries(series)}
                               stroke={plotSeriesColor(baseSeries(series))}
                               strokeWidth={1.5}
-                              hide={Boolean(plot.hiddenSeries[`${result.id}:${baseSeries(series)}`])}
+                              hide={Boolean(
+                                plot.hiddenSeries[
+                                  `${result.id}:${baseSeries(series)}`
+                                ],
+                              )}
                               activeDot={false}
                               connectNulls
                               dot={(dotProps) => {
-                                const point = getLinePoint(dotProps.payload, series);
-                                if (!point || !Number.isFinite(dotProps.cx) || !Number.isFinite(dotProps.cy)) return null;
+                                const point = getLinePoint(
+                                  dotProps.payload,
+                                  series,
+                                );
+                                if (
+                                  !point ||
+                                  !Number.isFinite(dotProps.cx) ||
+                                  !Number.isFinite(dotProps.cy)
+                                )
+                                  return null;
                                 return (
-                                <g key={`${series}-${dotProps.index}`} onClick={() => selectPlotPoint(result.id, point)}>
-                                  <circle
-                                    cx={dotProps.cx}
-                                    cy={dotProps.cy}
-                                    r={samePlotPoint(selectedPoint, point) ? 4 : 2}
-                                    fill={dotProps.stroke}
-                                    pointerEvents="all"
-                                    onMouseEnter={(event) => hoverPlotPoint(event, result.id, point)}
-                                    onMouseLeave={() => setHoveredPoint(null)}
-                                  />
-                                </g>
-                              ); }}
+                                  <g
+                                    key={`${series}-${dotProps.index}`}
+                                    onClick={() =>
+                                      selectPlotPoint(result.id, point)
+                                    }>
+                                    <circle
+                                      cx={dotProps.cx}
+                                      cy={dotProps.cy}
+                                      r={
+                                        samePlotPoint(selectedPoint, point)
+                                          ? 4
+                                          : 2
+                                      }
+                                      fill={dotProps.stroke}
+                                      pointerEvents="all"
+                                      onMouseEnter={(event) =>
+                                        hoverPlotPoint(event, result.id, point)
+                                      }
+                                      onMouseLeave={() => setHoveredPoint(null)}
+                                    />
+                                  </g>
+                                );
+                              }}
                             />
-                        ))}
-                      </LineChart>
+                          ))}
+                        </LineChart>
+                      )}
+                    </ResponsiveContainer>
+                    {hoveredPoint?.plotId === result.id && (
+                      <ChartHoverIndicators
+                        coordinate={hoveredPoint.coordinate}
+                        axes={hoveredPoint.axes}
+                        color={plotSeriesColor(hoveredPoint.point.series)}
+                      />
                     )}
-                  </ResponsiveContainer>
-                  {hoveredPoint?.plotId === result.id && (
-                    <ChartHoverIndicators coordinate={hoveredPoint.coordinate} axes={hoveredPoint.axes}
-                      color={plotSeriesColor(hoveredPoint.point.series)} />
-                  )}
-                  {hoveredPoint?.plotId === result.id && (
-                    <div data-plot-export-exclude="true" className="pointer-events-none absolute z-10"
-                      style={{ left: hoveredPoint.coordinate.x, top: hoveredPoint.coordinate.y }}>
-                      <PlotTooltip point={hoveredPoint.point} coordinate={hoveredPoint.coordinate}
-                        viewBox={hoveredPoint.viewBox} xAxisLabel={result.xAxisLabel}
-                        yAxisLabel={result.yAxisLabel} formatValue={formatAxisTick} />
+                    {hoveredPoint?.plotId === result.id && (
+                      <div
+                        data-plot-export-exclude="true"
+                        className="pointer-events-none absolute z-10"
+                        style={{
+                          left: hoveredPoint.coordinate.x,
+                          top: hoveredPoint.coordinate.y,
+                        }}>
+                        <PlotTooltip
+                          point={hoveredPoint.point}
+                          coordinate={hoveredPoint.coordinate}
+                          viewBox={hoveredPoint.viewBox}
+                          xAxisLabel={result.xAxisLabel}
+                          yAxisLabel={result.yAxisLabel}
+                          formatValue={formatAxisTick}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  {selectedPoint && (
+                    <div
+                      data-plot-export-exclude="true"
+                      ref={selectedPointPanelRef}
+                      key={`${selectedPoint.plotId}-${selectedPoint.x}-${selectedPoint.y}-${selectedPoint.trackId ?? ""}-${selectedPoint.timestamp ?? ""}`}
+                      className="selected-data-point-panel mt-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3"
+                      style={{
+                        borderColor: plotSeriesColor(selectedPoint.series),
+                      }}>
+                      <p
+                        className="mb-2 text-xs font-semibold"
+                        style={{
+                          color: plotSeriesColor(selectedPoint.series),
+                        }}>
+                        Selected {selectedPoint.series} point · click another
+                        point to update
+                      </p>
+                      {result.points.filter(
+                        (point) =>
+                          point.x === selectedPoint.x &&
+                          point.y === selectedPoint.y &&
+                          !plot.hiddenSeries[`${result.id}:${point.series}`],
+                      ).length > 1 && (
+                        <div className="mb-2 flex flex-wrap gap-2">
+                          {result.points
+                            .filter(
+                              (point) =>
+                                point.x === selectedPoint.x &&
+                                point.y === selectedPoint.y &&
+                                !plot.hiddenSeries[
+                                  `${result.id}:${point.series}`
+                                ],
+                            )
+                            .map((point, index) => (
+                              <button
+                                key={`${point.series}-${point.sourceRecordIndex ?? index}`}
+                                type="button"
+                                onClick={() =>
+                                  selectPlotPoint(result.id, point)
+                                }
+                                className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                                style={{
+                                  color: plotSeriesColor(point.series),
+                                }}>
+                                {point.series} ·{" "}
+                                {point.timestamp || `record ${index + 1}`}
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                      <div className="max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                        {Object.entries(
+                          selectedPoint.rawData &&
+                            typeof selectedPoint.rawData === "object" &&
+                            !Array.isArray(selectedPoint.rawData)
+                            ? selectedPoint.rawData
+                            : typeof selectedPoint.rawData === "string"
+                              ? { "Raw record": selectedPoint.rawData }
+                              : selectedPoint,
+                        )
+                          .filter(
+                            ([field, value]) =>
+                              value != null &&
+                              !["rawData", "details", "sourceRow"].includes(
+                                field,
+                              ),
+                          )
+                          .map(([field, value]) => (
+                            <div
+                              key={field}
+                              className="grid grid-cols-[minmax(120px,180px)_1fr] gap-3 border-b border-slate-100 py-1 last:border-b-0">
+                              <span className="font-semibold text-slate-700">
+                                {field}
+                              </span>
+                              <span className="break-all text-slate-600">
+                                {typeof value === "object"
+                                  ? JSON.stringify(value)
+                                  : String(value)}
+                              </span>
+                            </div>
+                          ))}
+                      </div>
                     </div>
                   )}
                 </div>
-                {selectedPoint && (
-                  <div
-                    data-plot-export-exclude="true"
-                    ref={selectedPointPanelRef}
-                    key={`${selectedPoint.plotId}-${selectedPoint.x}-${selectedPoint.y}-${selectedPoint.trackId ?? ""}-${selectedPoint.timestamp ?? ""}`}
-                    className="selected-data-point-panel mt-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3"
-                    style={{ borderColor: plotSeriesColor(selectedPoint.series) }}>
-                    <p className="mb-2 text-xs font-semibold" style={{ color: plotSeriesColor(selectedPoint.series) }}>
-                      Selected {selectedPoint.series} point · click another point to update
-                    </p>
-                    {result.points.filter((point) => point.x === selectedPoint.x && point.y === selectedPoint.y &&
-                      !plot.hiddenSeries[`${result.id}:${point.series}`]).length > 1 && (
-                      <div className="mb-2 flex flex-wrap gap-2">
-                        {result.points.filter((point) => point.x === selectedPoint.x && point.y === selectedPoint.y &&
-                          !plot.hiddenSeries[`${result.id}:${point.series}`]).map((point, index) => (
-                          <button key={`${point.series}-${point.sourceRecordIndex ?? index}`} type="button"
-                            onClick={() => selectPlotPoint(result.id, point)}
-                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                            style={{ color: plotSeriesColor(point.series) }}>
-                            {point.series} · {point.timestamp || `record ${index + 1}`}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <div className="max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white p-3 text-xs">
-                      {Object.entries(
-                        selectedPoint.rawData &&
-                        typeof selectedPoint.rawData === "object" &&
-                        !Array.isArray(selectedPoint.rawData)
-                          ? selectedPoint.rawData
-                          : typeof selectedPoint.rawData === "string"
-                            ? { "Raw record": selectedPoint.rawData }
-                            : selectedPoint,
-                      )
-                        .filter(([field, value]) =>
-                          value != null &&
-                          !["rawData", "details", "sourceRow"].includes(field),
-                        )
-                        .map(([field, value]) => (
-                          <div
-                            key={field}
-                            className="grid grid-cols-[minmax(120px,180px)_1fr] gap-3 border-b border-slate-100 py-1 last:border-b-0">
-                            <span className="font-semibold text-slate-700">{field}</span>
-                            <span className="break-all text-slate-600">
-                              {typeof value === "object"
-                                ? JSON.stringify(value)
-                                : String(value)}
-                            </span>
-                          </div>
-                        ))}
-                    </div>
-                  </div>
-                )}
-              </div>
               );
             })}
           </div>

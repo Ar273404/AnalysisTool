@@ -12,6 +12,7 @@ import {
   Presentation,
   RefreshCw,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   getReportApiUrl,
@@ -463,7 +464,7 @@ function ReportGeneration() {
                 </div>
                 <div className="grid gap-5 sm:grid-cols-2">
                   <label className="space-y-2">
-                    <span className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Report Title</span>
+                    <span className=" mt-3 block text-sm font-semibold text-slate-700 dark:text-slate-300">Report Title</span>
                     <input
                       type="text"
                       value={form.title}
@@ -783,7 +784,16 @@ function ReportGeneration() {
               </div>
               {historyDetails && (
                 <section className="mt-4 rounded-xl border border-slate-200 p-4 text-sm dark:border-slate-700" aria-label="Saved report source details">
-                  <h3 className="font-semibold text-slate-900 dark:text-white">{historyDetails.title} · Source details</h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-semibold text-slate-900 dark:text-white">{historyDetails.title} · Source details</h3>
+                    <button
+                      type="button"
+                      onClick={() => setHistoryDetails(null)}
+                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 transition-colors"
+                      aria-label="Close source details">
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
                   <p className="mt-1 text-slate-500">{historyDetails.operationCount} operations · {historyDetails.plotCount} plots</p>
                   {historyDetails.operations.map((operation) => (
                     <div key={operation.id} className="mt-3 border-t border-slate-100 pt-2 dark:border-slate-800">
