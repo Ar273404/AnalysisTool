@@ -173,7 +173,7 @@ function drawImageBasedCoverPage(doc, config, pageWidth, pageHeight, colors) {
 
       // Vertically center single-line text
       const lines_array = String(field.value).split("\n");
-      let yOffset = field.y + 5; // Increased padding from 3 to 5
+      let yOffset = field.y + 3; // Top padding
       let lineCount = 0;
 
       for (const line of lines_array) {
@@ -186,18 +186,18 @@ function drawImageBasedCoverPage(doc, config, pageWidth, pageHeight, colors) {
         for (const wrappedLine of wrappedLines) {
           if (lineCount >= field.maxLines) break;
 
-          const textHeight = doc.heightOfString(wrappedLine, { width: field.width - 10 }); // Increased from 6 to 10
-          if (yOffset + textHeight > field.y + field.height - 5) { // Added bottom padding
+          const textHeight = doc.heightOfString(wrappedLine, { width: field.width - 8 }); // Reasonable left/right padding
+          if (yOffset + textHeight > field.y + field.height - 2) { // Small bottom padding
             break;
           }
 
-          doc.text(wrappedLine, field.x + 5, yOffset, { // Increased from 3 to 5
-            width: field.width - 10,
+          doc.text(wrappedLine, field.x + 4, yOffset, { // Left/right padding
+            width: field.width - 8,
             align: "left",
             height: field.height - (yOffset - field.y),
           });
 
-          yOffset += textHeight + 2; // Increased from 1 to 2
+          yOffset += textHeight + 1.5; // Line spacing
           lineCount += 1;
         }
       }
@@ -340,7 +340,7 @@ function drawCombinedCoverAndToc(doc, config, sections, pageWidth, pageHeight, c
         doc.font("Helvetica").fontSize(field.fontSize).fillColor("#1a1a1a").opacity(1);
 
         const textLines = String(field.value).split("\n");
-        let yOffset = field.y + 3; // Top padding
+        let yOffset = field.y + 2; // Minimal top padding
         let lineCount = 0;
 
         for (const line of textLines) {
@@ -352,15 +352,15 @@ function drawCombinedCoverAndToc(doc, config, sections, pageWidth, pageHeight, c
           for (const wrappedLine of wrappedLines) {
             if (lineCount >= field.maxLines) break;
 
-            const textHeight = doc.heightOfString(wrappedLine, { width: field.width - 8 }); // Increased padding
-            if (yOffset + textHeight > field.y + field.height - 2) break; // Bottom padding
+            const textHeight = doc.heightOfString(wrappedLine, { width: field.width - 6 });
+            if (yOffset + textHeight > field.y + field.height - 2) break;
 
-            doc.text(wrappedLine, field.x + 4, yOffset, { // Left/right padding
-              width: field.width - 8,
+            doc.text(wrappedLine, field.x + 3, yOffset, {
+              width: field.width - 6,
               align: "left",
             });
 
-            yOffset += textHeight + 1.5; // Line spacing
+            yOffset += textHeight + 1; // Normal line spacing
             lineCount += 1;
           }
         }
