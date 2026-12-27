@@ -81,72 +81,86 @@ function drawRadarIllustration(doc, x, y, size, colors) {
 
 function drawImageBasedCoverPage(doc, config, pageWidth, pageHeight, colors) {
   try {
-    // Draw background cover image
+    // Draw background cover image - fit to landscape page dimensions
     if (config.coverImagePath) {
-      doc.image(config.coverImagePath, 0, 0, { width: pageWidth, height: pageHeight });
+      // Cover image is 1365×865px (landscape aspect ratio ~1.578)
+      // A4 Landscape is 842×595 points
+      // Maintain aspect ratio by fitting to width (842pt), height will be ~533pt
+      const imageAspectRatio = 1365 / 865; // ~1.578
+      const imageHeight = pageWidth / imageAspectRatio;
+
+      // Center image vertically if there's extra space
+      const yOffset = (pageHeight - imageHeight) / 2;
+      doc.image(config.coverImagePath, 0, yOffset, { width: pageWidth, height: imageHeight });
     }
 
-    // Calculate proportional positions based on typical PDF page and cover image dimensions
-    // The cover image is designed for standard A4/Letter dimensions
-    // Value fields are on the right side with the following approximate proportional positions:
-    // Field 1 (Report Title): ~x:730, y:235, w:300, h:35
-    // Field 2 (Prepared By): ~x:730, y:330, w:300, h:35
-    // Field 3 (Report Date): ~x:730, y:420, w:300, h:35
-    // Field 4 (Organization/Dept): ~x:730, y:510, w:300, h:35
-    // Field 5 (Description): ~x:730, y:595, w:300, h:100
+    // Text field positions mapped from cover image pixel coordinates to PDF points
+    // Cover image is 1365×865px. White input boxes are located at:
+    // Title: ~x:1005, y:220, w:320, h:35
+    // Prepared By: ~x:1005, y:310, w:320, h:35
+    // Report Date: ~x:1005, y:400, w:320, h:35
+    // Organization: ~x:1005, y:490, w:320, h:35
+    // Description: ~x:1005, y:570, w:320, h:100
 
-    // For a standard 8.5x11" page (612x792 points), scale the positions
-    const pageRatio = pageWidth / 612;
+    // Scale from image pixels (1365×865) to PDF points (842×533 approximately)
+    const imageWidthPx = 1365;
+    const imageHeightPx = 865;
+    const scaledImageWidth = pageWidth;
+    const scaledImageHeight = pageWidth / (imageWidthPx / imageHeightPx);
+
+    const scaleX = scaledImageWidth / imageWidthPx;
+    const scaleY = scaledImageHeight / imageHeightPx;
+    const yImageOffset = (pageHeight - scaledImageHeight) / 2;
 
     const fields = [
       {
         label: "Report Title",
         value: config.title || "",
-        x: Math.round(730 * pageRatio),
-        y: Math.round(235 * pageRatio),
-        width: Math.round(300 * pageRatio),
-        height: Math.round(35 * pageRatio),
-        fontSize: 11,
+        x: Math.round(1005 * scaleX),
+        y: Math.round(220 * scaleY + yImageOffset),
+        width: Math.round(320 * scaleX),
+        height: Math.round(35 * scaleY),
+        fontSize: 10,
         maxLines: 2,
       },
       {
         label: "Prepared By",
         value: config.author || config.preparedBy || "",
-        x: Math.round(730 * pageRatio),
-        y: Math.round(330 * pageRatio),
-        width: Math.round(300 * pageRatio),
-        height: Math.round(35 * pageRatio),
-        fontSize: 10,
+        x: Math.round(1005 * scaleX),
+        y: Math.round(310 * scaleY + yImageOffset),
+        width: Math.round(320 * scaleX),
+        height: Math.round(35 * scaleY),
+        fontSize: 9,
         maxLines: 1,
       },
       {
         label: "Report Date",
         value: config.date || "",
-        x: Math.round(730 * pageRatio),
-        y: Math.round(420 * pageRatio),
-        width: Math.round(300 * pageRatio),
-        height: Math.round(35 * pageRatio),
-        fontSize: 10,
+        x: Math.round(1005 * scaleX),
+        y: Math.round(400 * scaleY + yImageOffset),
+        width: Math.round(320 * scaleX),
+        height: Math.round(35 * scaleY),
+        fontSize: 9,
         maxLines: 1,
       },
       {
         label: "Organization / Department",
         value: config.organization || "",
-        x: Math.round(730 * pageRatio),
-        y: Math.round(510 * pageRatio),
-        width: Math.round(300 * pageRatio),
-        height: Math.round(35 * pageRatio),
-        fontSize: 10,
+        x: Math.round(1005 * scaleX),
+        y: Math.round(490 * scaleY + yImageOffset),
+        width: Math.round(320 * scaleX),
+        height: Math.round(35 * scaleY),
+        fontSize: 9,
         maxLines: 1,
       },
       {
         label: "Description (Optional)",
         value: config.description || "",
-        x: Math.round(730 * pageRatio),
-        y: Math.round(595 * pageRatio),
-        width: Math.round(300 * pageRatio),
-        height: Math.round(100 * pageRatio),
-        fontSize: 9,
+        x: Math.round(1005 * scaleX),
+        y: Math.round(570 * scaleY + yImageOffset),
+        width: Math.round(320 * scaleX),
+        height: Math.round(100 * scaleY),
+        fontSize: 8,
         maxLines: 4,
       },
     ];
@@ -155,41 +169,41 @@ function drawImageBasedCoverPage(doc, config, pageWidth, pageHeight, colors) {
     for (const field of fields) {
       if (!field.value) continue;
 
-      doc.font("Helvetica").fontSize(field.fontSize).fillColor("#000000").opacity(1);
+      doc.font("Helvetica").fontSize(field.fontSize).fillColor("#1a1a1a").opacity(1);
 
-      // Split value into lines if needed
-      const textLines = String(field.value).split("\n");
-      let yOffset = field.y + 4;
+      // Vertically center single-line text
+      const lines_array = String(field.value).split("\n");
+      let yOffset = field.y + 3;
       let lineCount = 0;
 
-      for (const line of textLines) {
+      for (const line of lines_array) {
         if (lineCount >= field.maxLines) break;
 
-        // Wrap long lines
-        const wrappedLines = lines(line, Math.floor(field.width / (field.fontSize * 0.6)));
+        // Wrap long lines based on field width
+        const lineCharLimit = Math.floor(field.width / (field.fontSize * 0.55));
+        const wrappedLines = line.length > lineCharLimit ? line.match(new RegExp(`.{1,${lineCharLimit}}(?:\\s|$)`, 'g')) || [line] : [line];
+
         for (const wrappedLine of wrappedLines) {
           if (lineCount >= field.maxLines) break;
 
-          const textHeight = doc.heightOfString(wrappedLine, { width: field.width - 8 });
+          const textHeight = doc.heightOfString(wrappedLine, { width: field.width - 6 });
           if (yOffset + textHeight > field.y + field.height) {
-            // Text would overflow, truncate
             break;
           }
 
-          doc.text(wrappedLine, field.x + 4, yOffset, {
-            width: field.width - 8,
+          doc.text(wrappedLine, field.x + 3, yOffset, {
+            width: field.width - 6,
             align: "left",
             height: field.height - (yOffset - field.y),
           });
 
-          yOffset += textHeight + 2;
+          yOffset += textHeight + 1;
           lineCount += 1;
         }
       }
     }
   } catch (error) {
     console.warn("Error rendering image-based cover page:", error.message);
-    // Silently ignore and continue with cover page rendering
   }
 }
 
@@ -370,14 +384,19 @@ async function renderPdf(outputPath, config, sections, colors, operations = []) 
         doc.font(font).fontSize(size).fillColor(`#${color}`).text(String(value), x, top, { width: w });
       };
       if (includeCover(config)) {
-        newPage();
-        // If coverImagePath is configured and exists, use image-based cover page
+        // Create cover page in landscape if using image-based design
         if (config.coverImagePath) {
+          doc.addPage({ size: config.pageSize === "Letter" ? [792, 612] : [595, 842], landscape: true });
+          page += 1;
+          pageWidth = doc.page.width;
+          pageHeight = doc.page.height;
+          width = pageWidth - 108;
+          bottom = pageHeight - 54;
+          y = 54;
           drawImageBasedCoverPage(doc, config, pageWidth, pageHeight, colors);
         } else {
-          // Fallback to programmatic cover page generation
-          // 1. Draw background - Dark navy gradient effect
-          doc.rect(0, 0, pageWidth, pageHeight).fill(`#${colors.navy}`);
+          // Fallback to programmatic cover page generation (portrait)
+          newPage();
 
           // 2. Draw diagonal cyan accents
           doc.fillColor(`#${colors.cyan}`).opacity(0.15);
