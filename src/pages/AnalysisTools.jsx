@@ -464,6 +464,96 @@ function FormatGuideModal({ onClose }) {
   );
 }
 
+function RadarFormatGuideModal({ onClose }) {
+  const formats = [
+    {
+      name: "CSV (.csv, .txt)",
+      required: "A header row with Track_ID or Track and Timestamp columns, separated by commas, tabs, semicolons or spaces. Each row represents a radar track record.",
+      optional: "Range, Azimuth, Elevation, Height, SNR, RCS, Speed, Heading, PRI, PRF. Column names are case-insensitive; aliases are supported (e.g., Lat/Latitude, Lon/Longitude).",
+      units: "Timestamp is ISO 8601 UTC or HH:mm:ss; Range in km, meters, or nm (auto-detected); Azimuth/Elevation in degrees; Height in meters; SNR in dB; Speed in m/s; PRI/PRF in microseconds.",
+      example:
+        "Track_ID,Timestamp,Range,Azimuth,Elevation,Height,SNR,Speed\nTRK-001,2026-08-24T10:30:00Z,47,-18,3.92,620,19.5,129\nTRK-001,2026-08-24T10:30:01Z,47.85,-17.7,3.95,628.5,20.3,129.8",
+    },
+    {
+      name: "JSON (.json)",
+      required: "A top-level 'tracks' array containing track objects, each with a 'trackId' and 'records' array. Each record requires at least timestamp and Track_ID.",
+      optional: "Records can include range, azimuth, elevation, height, snr, rcs, speed, heading, pri, prf. A 'units' object at root level declares the units for each field.",
+      units: "Timestamp ISO 8601 UTC or HH:mm:ss; numeric fields as numbers; units declared in metadata or units object (e.g., 'km', 'deg', 'dB', 'm/s').",
+      example:
+        '{\n  "units": { "range": "km", "azimuth": "deg", "elevation": "deg", "height": "m", "snr": "dB", "speed": "m/s" },\n  "tracks": [\n    {"trackId": "TRK-001", "records": [\n      {"timestamp": "2026-08-24T10:30:00Z", "range": 47, "azimuth": -18, "elevation": 3.92, "height": 620, "snr": 19.5, "speed": 129},\n      {"timestamp": "2026-08-24T10:30:01Z", "range": 47.85, "azimuth": -17.7, "elevation": 3.95, "height": 628.5, "snr": 20.3, "speed": 129.8}\n    ]}\n  ]\n}',
+    },
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 px-4 pb-8 pt-5"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}>
+      <section
+        aria-modal="true"
+        aria-labelledby="radar-format-guide-title"
+        className="w-full max-w-5xl animate-[gpsSlideDown_220ms_ease-out] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <header className="flex items-start justify-between gap-4 bg-slate-950 px-6 py-5 text-white">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-orange-300">
+              Radar track reference
+            </p>
+            <h2 id="radar-format-guide-title" className="mt-1 text-xl font-semibold">
+              Supported Formats / File Format Guide
+            </h2>
+            <p className="mt-1 text-sm text-slate-300">
+              The file contents are validated; filenames alone do not establish format.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-2 text-slate-300 hover:bg-slate-800 hover:text-white"
+            aria-label="Close file format guide">
+            <X className="h-5 w-5" />
+          </button>
+        </header>
+        <div className="max-h-[75vh] space-y-4 overflow-y-auto p-5">
+          <div className="flex flex-wrap gap-2">
+            <a href="/sample_radar_tracks.csv" download="radar_sample.csv" className={`${buttonClass} bg-orange-600 text-white`}>
+              <Download className="h-4 w-4" /> Download CSV sample
+            </a>
+            <a href="/sample_radar_tracks.json" download="radar_sample.json" className={`${buttonClass} bg-orange-600 text-white`}>
+              <Download className="h-4 w-4" /> Download JSON sample
+            </a>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {formats.map((format) => (
+              <article key={format.name} className="rounded-xl border border-slate-200 p-4">
+                <h3 className="font-semibold text-slate-900">{format.name}</h3>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  <b>Required:</b> {format.required}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-slate-600">
+                  <b>Optional:</b> {format.optional}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-slate-600">
+                  <b>Units:</b> {format.units}
+                </p>
+                <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-950 p-3 text-[11px] leading-5 text-emerald-200">
+                  {format.example}
+                </pre>
+              </article>
+            ))}
+          </div>
+          <p className="rounded-lg bg-orange-50 p-3 text-xs leading-5 text-orange-900">
+            Track_ID or Track field is required to group records into tracks. Each record requires at least a timestamp.
+            Missing optional fields show as N/A. Units are auto-detected from column headers or declared in metadata.
+            Multiple records per track are supported; they are automatically ordered by timestamp.
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function AnalysisTools() {
   const [gps, setGps] = useState({
     ...emptyGpsResult,
@@ -515,6 +605,7 @@ function AnalysisTools() {
   });
   const [radarSearch, setRadarSearch] = useState("");
   const [formatGuideOpen, setFormatGuideOpen] = useState(false);
+  const [radarFormatGuideOpen, setRadarFormatGuideOpen] = useState(false);
   const [extractingGps, setExtractingGps] = useState(false);
   const [gpsPage, setGpsPage] = useState(0);
   const [savingRadarTrackData, setSavingRadarTrackData] = useState(false);
@@ -1903,6 +1994,13 @@ function AnalysisTools() {
               <X className="h-4 w-4" />
               Clear
             </button>
+            <button
+              type="button"
+              onClick={() => setRadarFormatGuideOpen(true)}
+              className={`${buttonClass} border border-orange-200 bg-orange-50 text-orange-700`}>
+              <FileText className="h-4 w-4" />
+              Supported Formats
+            </button>
           </div>
           <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 p-3 text-sm">
             <span>Number of Tracks</span>
@@ -2700,6 +2798,9 @@ function AnalysisTools() {
       </Panel>
       {formatGuideOpen && (
         <FormatGuideModal onClose={() => setFormatGuideOpen(false)} />
+      )}
+      {radarFormatGuideOpen && (
+        <RadarFormatGuideModal onClose={() => setRadarFormatGuideOpen(false)} />
       )}
     </div>
   );
