@@ -128,6 +128,49 @@ function areAngularReferencesCompatible(field, gpsMetadata, radarMetadata) {
   };
   const referenceField = referenceFields[field];
   if (!referenceField) return true;
+
+  // For azimuth and elevation, use confirmed conventions as fallback
+  if (field === "azimuth") {
+    const confirmedNormalized = normalizedConvention(CONFIRMED_RADAR_AZIMUTH_METADATA.azimuthReference);
+    const gpsReference = normalizedConvention(gpsMetadata?.[referenceField]);
+    const radarReference = normalizedConvention(radarMetadata?.[referenceField]);
+
+    // Use confirmed convention as fallback
+    const effectiveGpsReference = gpsReference || confirmedNormalized;
+    const effectiveRadarReference = radarReference || confirmedNormalized;
+
+    if (
+      !effectiveGpsReference ||
+      !effectiveRadarReference ||
+      effectiveGpsReference !== effectiveRadarReference
+    )
+      return false;
+
+    // Check angular range compatibility
+    const rangeField = `${field}Range`;
+    const confirmedRange = normalizeAngularRange(CONFIRMED_RADAR_AZIMUTH_METADATA.azimuthRange);
+    const gpsRange = normalizeAngularRange(gpsMetadata?.[rangeField]) || confirmedRange;
+    const radarRange = normalizeAngularRange(radarMetadata?.[rangeField]) || confirmedRange;
+
+    if (gpsRange !== "unknown" && radarRange !== "unknown")
+      return gpsRange === radarRange;
+    return true;
+  }
+
+  // For elevation, also use a permissive approach since GPS and Radar elevation are both relative to horizontal plane
+  if (field === "elevation") {
+    const gpsReference = normalizedConvention(gpsMetadata?.[referenceField]);
+    const radarReference = normalizedConvention(radarMetadata?.[referenceField]);
+
+    // Both GPS and Radar elevation are typically relative to horizontal plane
+    // Allow compatibility if either has the reference or both are unspecified
+    if (gpsReference && radarReference && gpsReference !== radarReference)
+      return false;
+    // If neither has an explicit reference, they're both implicitly compatible (both horizontal plane reference)
+    return true;
+  }
+
+  // For other angular fields (heading), use the original logic
   const gpsReference = normalizedConvention(gpsMetadata?.[referenceField]);
   const radarReference = normalizedConvention(radarMetadata?.[referenceField]);
   if (
@@ -238,6 +281,9 @@ function getPlotDefinition(id) {
       yUnitField: "height",
       timeBased: true,
       angle: false,
+      gpsTitle: "Time vs Height",
+      gpsYLabel: "Height / Altitude MSL (m)",
+      gpsValue: (record) => finiteValue(record.altitude),
       radarValue: (record, units, hasGpsData) =>
         radarDisplayValue(record, "height", units, hasGpsData),
     },
@@ -336,6 +382,9 @@ function getPlotDefinition(id) {
       xUnitField: "range",
       yParameter: "Height",
       yUnitField: "height",
+      gpsYLabel: "Height / Altitude MSL (m)",
+      gpsValue: (record) => finiteValue(record.altitude),
+      gpsX: (record) => finiteValue(record.rangeKm),
       radarValue: (record, units, hasGpsData) =>
         radarDisplayValue(record, "height", units, hasGpsData),
       radarX: (record, unit, hasGpsData) =>
@@ -360,6 +409,17 @@ function getPlotDefinition(id) {
     },
   };
   return definitions[id] || null;
+}
+
+const gpsSeriesName = (trackId) => (trackId ? `GPS ${trackId}` : "GPS");
+
+function groupByTrack(records) {
+  const groups = new Map();
+  records.forEach((record) => {
+    const name = gpsSeriesName(record.trackId);
+    groups.set(name, [...(groups.get(name) || []), record]);
+  });
+  return groups;
 }
 
 function makeSeriesPoints(
@@ -475,13 +535,15 @@ function makeSeriesPoints(
   };
 
   if (definition.gpsValue) {
-    addRecords(gpsRecords, "GPS", "GPS",
-      (record, time) => definition.timeBased
-        ? time === null
-          ? null
-          : (time - timeOrigin) / 1000
-        : definition.gpsX?.(record) ?? null,
-      (record) => definition.gpsValue(record));
+    groupByTrack(gpsRecords).forEach((records, series) => {
+      addRecords(records, series, "GPS",
+        (record, time) => definition.timeBased
+          ? time === null
+            ? null
+            : (time - timeOrigin) / 1000
+          : definition.gpsX?.(record) ?? null,
+        (record) => definition.gpsValue(record));
+    });
   }
 
   if (definition.radarValue && includeRadarAngularValues) {
@@ -775,7 +837,9 @@ export function buildSelectedPlots(
             definition.xParameter,
           )
         : definition.xLabel;
-    const yAxisLabel =
+    const sourceNames = [...new Set(points.map((point) => point.source))];
+    const hasGpsPoints = sourceNames.includes("GPS");
+    let yAxisLabel =
       definition.yUnitField && hasRadarPoints
         ? getRadarAxisLabel(
             definition.yUnitField,
@@ -783,13 +847,15 @@ export function buildSelectedPlots(
             definition.yParameter,
           )
         : definition.yLabel;
-    const sourceNames = [...new Set(points.map((point) => point.source))];
+    // GPS height is altitude above MSL; a combined plot cannot claim that for radar heights.
+    if (hasGpsPoints && definition.gpsYLabel)
+      yAxisLabel = hasRadarPoints ? "Height (m)" : definition.gpsYLabel;
     const lineData = definition.timeBased
       ? makeLineChartData(points)
       : { series: [...new Set(points.map((point) => point.series))], data: [] };
     plots.push({
       id,
-      title: definition.title,
+      title: (hasGpsPoints && definition.gpsTitle) || definition.title,
       source: sourceNames.join(" + "),
       xAxisLabel,
       yAxisLabel,
@@ -877,12 +943,14 @@ export function buildGpsTrajectoryPlot(records) {
     source: "GPS",
     sourceRecordIndex: index,
     originalTimestamp: record.time ?? record.timestamp,
-    series: "GPS",
-    trackId: null,
+    series: gpsSeriesName(record.trackId),
+    trackId: record.trackId || null,
     elapsedTime: record.elapsedSeconds ?? record.elapsedTime ?? null,
     latitude: record.latitude,
     longitude: record.longitude,
     altitude: record.altitude,
+    speed: record.speed ?? null,
+    heading: record.heading ?? null,
     east: record.east,
     north: record.north,
     up: record.up,
@@ -905,14 +973,21 @@ export function buildGpsTrajectoryPlot(records) {
     points,
     chartData: points.map((point) => ({
       x: point.x,
-      GPS: point.y,
+      [point.series]: point.y,
       ...point,
     })),
-    series: ["GPS"],
-    tracks: [],
+    series: [...new Set(points.map((point) => point.series))],
+    tracks: [...new Set(points.map((point) => point.trackId).filter(Boolean))],
     statistics: {
       recordCount: orderedRecords.length,
-      trajectoryDistanceMeters: calculateTrajectoryDistance(sortedRecords),
+      trajectoryDistanceMeters: [...groupByTrack(sortedRecords).values()].reduce(
+        (total, records) => {
+          if (records.length < 2) return total;
+          const distance = calculateTrajectoryDistance(records);
+          return distance === null || total === null ? null : total + distance;
+        },
+        sortedRecords.length < 2 ? null : 0,
+      ),
       minimumAltitude: altitudes.length ? minimumAltitude : null,
       maximumAltitude: altitudes.length ? maximumAltitude : null,
       startPosition: {

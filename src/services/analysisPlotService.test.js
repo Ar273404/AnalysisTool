@@ -428,7 +428,7 @@ describe("GPS and Radar combined plotting", () => {
     expect(noOverlap.warnings.join(" ")).toContain("do not overlap");
   });
 
-  it("preserves source azimuth values and excludes incompatible or undeclared conventions", () => {
+  it("includes Radar values using confirmed conventions when metadata is undeclared", () => {
     const gpsMetadata = {
       azimuthReference: "TRUE_NORTH_CLOCKWISE",
       azimuthRange: "0-360",
@@ -479,7 +479,8 @@ describe("GPS and Radar combined plotting", () => {
     );
     expect(radarOnly.plots[0].points[0]).toMatchObject({ y: -10, azimuth: -10, trackId: "A" });
 
-    const incompatible = buildSelectedPlots(
+    // Test: empty radar metadata now uses confirmed conventions, so Radar values are included
+    const undeclared = buildSelectedPlots(
       [["timeVsAzimuth"]],
       [{ timestamp: "2026-08-24T10:00:00Z", azimuth: 350 }],
       [{
@@ -491,6 +492,29 @@ describe("GPS and Radar combined plotting", () => {
       { azimuth: "deg" },
       "GPS_RADAR_COMBINED",
       { gpsMetadata, radarMetadata: {} },
+    );
+    expect(undeclared.plots[0].points.map((point) => point.source)).toEqual([
+      "GPS",
+      "Radar",
+    ]);
+    // No warning should be added for undeclared conventions when confirmed conventions are compatible
+    expect(undeclared.unavailable.join(" ")).not.toContain(
+      "angular reference is not declared compatible",
+    );
+
+    // Test: incompatible conventions still produce warning and exclude radar
+    const incompatible = buildSelectedPlots(
+      [["timeVsAzimuth"]],
+      [{ timestamp: "2026-08-24T10:00:00Z", azimuth: 350 }],
+      [{
+        trackId: "A",
+        records: [{ timestamp: "2026-08-24T10:00:00Z", azimuth: 10 }],
+      }],
+      null,
+      { enabled: false },
+      { azimuth: "deg" },
+      "GPS_RADAR_COMBINED",
+      { gpsMetadata, radarMetadata: { azimuthReference: "MAGNETIC_NORTH" } },
     );
     expect(incompatible.plots[0].points.map((point) => point.source)).toEqual([
       "GPS",

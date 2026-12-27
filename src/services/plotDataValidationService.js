@@ -13,6 +13,7 @@ const graphRequirements = {
   },
   timeVsHeight: {
     x: "Elapsed Time",
+    gpsY: "Altitude",
     radarY: "Radar Height",
     y: "Radar Height",
   },
@@ -27,7 +28,7 @@ const graphRequirements = {
   timeVsHeading: { x: "Elapsed Time", gpsY: "Heading", radarY: "Heading" },
   rangeVsElevation: { x: "Range", gpsY: "Elevation", radarY: "Elevation" },
   rangeVsAzimuth: { x: "Range", gpsY: "Azimuth", radarY: "Azimuth" },
-  rangeVsHeight: { x: "Range", radarY: "Radar Height" },
+  rangeVsHeight: { x: "Range", gpsY: "Altitude", radarY: "Radar Height" },
   rangeVsSnr: { x: "Range", gpsY: "SNR", radarY: "SNR" },
 };
 
@@ -248,12 +249,10 @@ export function getUnknownUnitWarnings(
     const unit = field === "range" ? rangeUnit || units[field] : units[field];
     const warning = getRadarUnitWarning(field, unit);
     if (!warning) return [];
-    const info = getRadarUnitInfo(field, unit);
-    return [
-      mode === "GPS_RADAR_COMBINED" && info.configured
-        ? `${warning} Radar values are excluded from combined plots.`
-        : warning,
-    ];
+    // In GPS_RADAR_COMBINED mode with confirmed compatible conventions,
+    // we include both GPS and Radar data even if Radar unit configuration is not fully specified
+    // The parameter-level validation and coordinate conversion are sufficient for compatibility
+    return [warning];
   });
 }
 
