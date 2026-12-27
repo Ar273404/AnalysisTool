@@ -171,35 +171,43 @@ function drawImageBasedCoverPage(doc, config, pageWidth, pageHeight, colors) {
 
       doc.font("Helvetica").fontSize(field.fontSize).fillColor("#1a1a1a").opacity(1);
 
-      // Vertically center single-line text
-      const lines_array = String(field.value).split("\n");
-      let yOffset = field.y + 3; // Top padding
-      let lineCount = 0;
+      const textValue = String(field.value);
+      const lines_array = textValue.split("\n");
 
-      for (const line of lines_array) {
-        if (lineCount >= field.maxLines) break;
+      // Calculate total text height for vertical centering
+      let totalHeight = 0;
+      const renderedLines = [];
 
-        // Wrap long lines based on field width
+      for (let lineIdx = 0; lineIdx < lines_array.length && renderedLines.length < field.maxLines; lineIdx++) {
+        const line = lines_array[lineIdx];
         const lineCharLimit = Math.floor(field.width / (field.fontSize * 0.55));
-        const wrappedLines = line.length > lineCharLimit ? line.match(new RegExp(`.{1,${lineCharLimit}}(?:\\s|$)`, 'g')) || [line] : [line];
+        const wrappedLines = line.length > lineCharLimit
+          ? line.match(new RegExp(`.{1,${lineCharLimit}}(?:\\s|$)`, 'g')) || [line]
+          : [line];
 
         for (const wrappedLine of wrappedLines) {
-          if (lineCount >= field.maxLines) break;
+          if (renderedLines.length >= field.maxLines) break;
 
-          const textHeight = doc.heightOfString(wrappedLine, { width: field.width - 8 }); // Reasonable left/right padding
-          if (yOffset + textHeight > field.y + field.height - 2) { // Small bottom padding
-            break;
-          }
-
-          doc.text(wrappedLine, field.x + 4, yOffset, { // Left/right padding
-            width: field.width - 8,
-            align: "left",
-            height: field.height - (yOffset - field.y),
-          });
-
-          yOffset += textHeight + 1.5; // Line spacing
-          lineCount += 1;
+          const lineHeight = doc.heightOfString(wrappedLine, { width: field.width - 8 });
+          totalHeight += lineHeight;
+          renderedLines.push({ text: wrappedLine, height: lineHeight });
         }
+      }
+
+      // Add line spacing height
+      totalHeight += Math.max(0, renderedLines.length - 1) * 1;
+
+      // Vertically center text within the field, with top padding
+      let yOffset = field.y + Math.max(2, (field.height - totalHeight) / 2);
+
+      for (const lineObj of renderedLines) {
+        doc.text(lineObj.text, field.x + 4, yOffset, {
+          width: field.width - 8,
+          align: "left",
+          lineGap: 1,
+        });
+
+        yOffset += lineObj.height + 1;
       }
     }
   } catch (error) {
@@ -333,36 +341,49 @@ function drawCombinedCoverAndToc(doc, config, sections, pageWidth, pageHeight, c
         },
       ];
 
-      // Render text overlays
+      // Render text overlays with proper vertical centering
       for (const field of fields) {
         if (!field.value) continue;
 
         doc.font("Helvetica").fontSize(field.fontSize).fillColor("#1a1a1a").opacity(1);
 
-        const textLines = String(field.value).split("\n");
-        let yOffset = field.y + 2; // Minimal top padding
-        let lineCount = 0;
+        const textValue = String(field.value);
+        const lines_array = textValue.split("\n");
 
-        for (const line of textLines) {
-          if (lineCount >= field.maxLines) break;
+        // Calculate total text height for vertical centering
+        let totalHeight = 0;
+        const renderedLines = [];
 
+        for (let lineIdx = 0; lineIdx < lines_array.length && renderedLines.length < field.maxLines; lineIdx++) {
+          const line = lines_array[lineIdx];
           const lineCharLimit = Math.floor(field.width / (field.fontSize * 0.55));
-          const wrappedLines = line.length > lineCharLimit ? line.match(new RegExp(`.{1,${lineCharLimit}}(?:\\s|$)`, 'g')) || [line] : [line];
+          const wrappedLines = line.length > lineCharLimit
+            ? line.match(new RegExp(`.{1,${lineCharLimit}}(?:\\s|$)`, 'g')) || [line]
+            : [line];
 
           for (const wrappedLine of wrappedLines) {
-            if (lineCount >= field.maxLines) break;
+            if (renderedLines.length >= field.maxLines) break;
 
-            const textHeight = doc.heightOfString(wrappedLine, { width: field.width - 6 });
-            if (yOffset + textHeight > field.y + field.height - 2) break;
-
-            doc.text(wrappedLine, field.x + 3, yOffset, {
-              width: field.width - 6,
-              align: "left",
-            });
-
-            yOffset += textHeight + 1; // Normal line spacing
-            lineCount += 1;
+            const lineHeight = doc.heightOfString(wrappedLine, { width: field.width - 6 });
+            totalHeight += lineHeight;
+            renderedLines.push({ text: wrappedLine, height: lineHeight });
           }
+        }
+
+        // Add line spacing height
+        totalHeight += Math.max(0, renderedLines.length - 1) * 1;
+
+        // Vertically center text within the field
+        let yOffset = field.y + Math.max(2, (field.height - totalHeight) / 2);
+
+        for (const lineObj of renderedLines) {
+          doc.text(lineObj.text, field.x + 3, yOffset, {
+            width: field.width - 6,
+            align: "left",
+            lineGap: 1,
+          });
+
+          yOffset += lineObj.height + 1;
         }
       }
     }
@@ -561,15 +582,29 @@ async function renderPdf(outputPath, config, sections, colors, operations = []) 
         newPage();
         // Render combined cover + TOC on first page
         if (config.coverImagePath && config.includeToc && sections.length) {
-          // Build TOC entries with page numbers (adjusted for new pagination)
+          // Build TOC entries with estimated page numbers
+          // Page 1 is cover+TOC, so content starts on page 2
           const tocEntries = [];
+          let estimatedPage = 2;
+
           for (const section of sections) {
-            const pageNum = references.has(section) ? references.get(section) : page + 1;
+            // If we have actual page reference from previous render, use it
+            if (references.has(section)) {
+              estimatedPage = references.get(section);
+            }
+
             tocEntries.push({
               title: section.title,
-              pageNumber: pageNum,
+              pageNumber: estimatedPage,
             });
+
+            // Estimate next section's page based on plots
+            // Each plot typically takes 1-2 pages depending on size
+            const plotCount = section.plots ? section.plots.length : 0;
+            const tableCount = section.tables ? section.tables.length : 0;
+            estimatedPage += Math.max(1, Math.ceil((plotCount * 2 + tableCount * 1.5) / 3));
           }
+
           drawCombinedCoverAndToc(doc, config, tocEntries, pageWidth, pageHeight, colors);
         } else if (config.coverImagePath) {
           // Image-based cover only (without TOC)
