@@ -26,20 +26,10 @@ const modules = [
 
 const sectionOptions = [
   "Cover Page",
-  "Executive Summary",
-  "Report Overview",
   "Analysis Tools Results",
-  "GPS Analysis",
-  "Radar Track Analysis",
-  "Combined GPS and Radar Analysis",
   "Data Reader Results",
-  "Channel-wise Monitoring Details",
   "Utility Tool Results",
-  "Dwell Monitoring Details",
-  "Tables and Statistics",
-  "Observations",
   "Conclusion",
-  "Appendix",
 ];
 
 const initialForm = {
@@ -49,11 +39,6 @@ const initialForm = {
   organization: "",
   description: "",
   format: "pdf",
-  includeLogo: true,
-  includeBelLogo: true,
-  includeDrdoLogo: true,
-  includeToc: true,
-  includeExecutiveSummary: true,
 };
 
 function formatDate(value) {
@@ -139,35 +124,16 @@ function ReportGeneration() {
     }, {});
   }, [visibleOperations]);
   const applicableSections = sectionOptions.filter((section) => {
-    if (
-      [
-        "Cover Page",
-        "Executive Summary",
-        "Report Overview",
-        "Tables and Statistics",
-        "Observations",
-        "Conclusion",
-        "Appendix",
-      ].includes(section)
-    ) {
+    if (["Cover Page", "Conclusion"].includes(section)) {
       return true;
     }
-    if (
-      [
-        "Analysis Tools Results",
-        "GPS Analysis",
-        "Radar Track Analysis",
-        "Combined GPS and Radar Analysis",
-      ].includes(section)
-    ) {
+    if (section === "Analysis Tools Results") {
       return selectedModules.includes("analysis-tools");
     }
-    if (
-      ["Data Reader Results", "Channel-wise Monitoring Details"].includes(section)
-    ) {
+    if (section === "Data Reader Results") {
       return selectedModules.includes("data-reader");
     }
-    if (["Utility Tool Results", "Dwell Monitoring Details"].includes(section)) {
+    if (section === "Utility Tool Results") {
       return selectedModules.includes("utility-tool");
     }
     return false;
@@ -546,45 +512,6 @@ function ReportGeneration() {
                     />
                   </label>
                 </div>
-                <div className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-700">
-                  <h3 className="mb-4 text-sm font-semibold text-slate-900 dark:text-white">Report Options</h3>
-                  <div className="space-y-3">
-                    {[
-                      ["includeToc", "Include Table of Contents"],
-                      ["includeExecutiveSummary", "Include Executive Summary"],
-                      ["includeLogo", "Include Logo"],
-                    ].map(([key, label]) => (
-                      <label key={key} className="flex items-center gap-3 rounded-lg border border-transparent p-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={form[key]}
-                          onChange={(event) => changeForm(key, event.target.checked)}
-                          className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500 dark:border-slate-600"
-                        />
-                        <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{label}</span>
-                      </label>
-                    ))}
-                  </div>
-                  {form.includeLogo && (
-                    <div className="mt-4 pl-7 space-y-3 border-l-2 border-cyan-200 dark:border-cyan-800">
-                      {[
-                        ["includeBelLogo", "BEL Logo"],
-                        ["includeDrdoLogo", "DRDO Logo"]
-                      ].map(([key, label]) => (
-                        <label key={key} className="flex items-center gap-3 rounded-lg border border-transparent p-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={form[key]}
-                            onChange={(event) => changeForm(key, event.target.checked)}
-                            className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500 dark:border-slate-600"
-                          />
-                          <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{label}</span>
-                        </label>
-                      ))}
-                      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Default BEL and DRDO logos are used. Local paths can be overridden in environment configuration.</p>
-                    </div>
-                  )}
-                </div>
               </section>
 
               <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-900/60 shadow-sm">
@@ -776,7 +703,7 @@ function ReportGeneration() {
                     ["Selected records", selectedPlotRecords.length
                       ? `${selectedRecordCount}${knownRecordCounts.length < selectedPlotRecords.length ? " (partial)" : ""}`
                       : selectedOperationRecords.length ? "Unavailable" : "0"],
-                    ["Selected output sections", selectedSections.filter((section) => applicableSections.includes(section) && (section !== "Executive Summary" || form.includeExecutiveSummary)).join(", ") || "None selected"],
+                    ["Selected output sections", selectedSections.filter((section) => applicableSections.includes(section)).join(", ") || "None selected"],
                   ].map(([label, value]) => (
                     <div key={label} className="flex justify-between gap-3 border-b border-slate-100 pb-2 last:border-0 dark:border-slate-700">
                       <dt className="text-slate-500 dark:text-slate-400 font-medium">{label}</dt>
