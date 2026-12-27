@@ -211,9 +211,9 @@ function operationsForSections(operations, configuredSections) {
 
 function resultSectionsSelected(sections) {
   return !Array.isArray(sections) || sections.some((section) => [
-    "Analysis Tools Results", "GPS Analysis", "Radar Track Analysis",
-    "Combined GPS and Radar Analysis", "Data Reader Results",
-    "Channel-wise Monitoring Details", "Utility Tool Results", "Dwell Monitoring Details",
+    "Analysis Tools Results",
+    "Data Reader Results",
+    "Utility Tool Results",
   ].includes(section));
 }
 
@@ -654,8 +654,8 @@ function reportContent(config, operations) {
           ...normalizePlot(plot), image: config.plotImages.get(`${operation.id}:${plot.id}`),
         }));
 
-        // Handle utility-tool operations with complete dwell tables
-        if (operation.module === "utility-tool" && include("Dwell Monitoring Details")) {
+        // Handle utility-tool operations with complete dwell tables (PRI monitoring)
+        if (operation.module === "utility-tool" && include("Utility Tool Results")) {
           const dwellDetails = extractDwellMonitoringDetails(operation);
           if (dwellDetails) {
             // Add session header
@@ -678,6 +678,8 @@ function reportContent(config, operations) {
                     columns: tableChunk.columns,
                     rows: tableChunk.rows,
                     isDataTable: true,
+                    columnGroups: tableChunk.columnGroups,
+                    summary: tableChunk.summary,
                   },
                 ],
               });
@@ -1400,6 +1402,7 @@ class ReportWorkspaceService {
       sections: Array.isArray(input.configuration?.sections)
         ? input.configuration.sections.filter((section) => typeof section === "string")
         : undefined,
+      includeToc: true,
     };
     const operations = this.selectPlots(operationsForSections(
       selectedOperations,
